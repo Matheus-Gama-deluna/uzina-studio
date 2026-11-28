@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -24,6 +25,7 @@ import {
   MigrationSafetyReportSchema,
   OpenCodeSessionResultSchema,
   ScopedCheckResultSchema,
+  ToolCallApprovalPayloadSchema,
   ToolCallTracePayloadSchema,
   type CodingExecutorMode,
   type MigrationSafetyReport,
@@ -31,6 +33,7 @@ import {
   type ScopedCheckDiagnostic,
   type ScopedCheckResult,
   type StuckAlertV2Extension,
+  type ToolCallApprovalPayload,
   type ToolPoliciesMap,
   type WorkspaceKind,
 } from "@uzina/contracts";
@@ -40,7 +43,7 @@ import {
   redactSensitiveText,
   validateMigrationSafety,
 } from "@uzina/core";
-import type { UzinaDb } from "@uzina/db";
+import { decisions, type UzinaDb } from "@uzina/db";
 import {
   OpenCodeRunner,
   type RunSessionExtraOptions,
@@ -800,6 +803,9 @@ export interface CodingAdapterExecutionOptions<
   lockedReadOnlyPaths?: readonly string[];
   scopedMicroLoopTimeoutMs?: number;
   scopedSubprocessRunner?: ScopedSubprocessRunner;
+  onToolApprovalRequired?: (
+    payload: ToolCallApprovalPayload
+  ) => Promise<{ approved: boolean; reason?: string; decisionId?: string }>;
 }
 
 export interface CodingExecutorAdapter {
@@ -997,7 +1003,7 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
         ? options.toolPolicies?.[policyClass]
         : undefined;
 
-      if (policyAction === "deny" || policyAction === "ask") {
+      if (policyAction === "deny") {
         const denyMsg = `Execução bloqueada pela política granular '${policyClass}=${policyAction}'.`;
         if (options.db && options.deliverableId) {
           const targetPath = resolveTargetPathPreview(ctx.input);
@@ -1014,6 +1020,75 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
           proceed: false as const,
           output: { error: denyMsg },
         };
+      }
+
+      if (policyAction === "ask" && policyClass) {
+        const toolCallId = crypto.randomUUID();
+        const rawSummary = JSON.stringify(ctx.input ?? {}).slice(0, 900);
+        const approvalPayload = ToolCallApprovalPayloadSchema.parse({
+          toolCallId,
+          toolName: ctx.workspaceToolName,
+          category: isWriteOp ? "edit" : "read",
+          sanitizedArgsSummary: redactSensitiveText(rawSummary, knownSecrets),
+          policyClass,
+        });
+
+        if (options.onToolApprovalRequired) {
+          const resolution = await options.onToolApprovalRequired(approvalPayload);
+          if (!resolution.approved) {
+            return {
+              proceed: false as const,
+              output: {
+                suspended: false,
+                approvalRequired: true,
+                decisionId: resolution.decisionId ?? null,
+                error:
+                  resolution.reason ??
+                  `Execução de '${ctx.workspaceToolName}' recusada pelo operador.`,
+              },
+            };
+          }
+        } else {
+          let createdDecisionId: string | null = null;
+          if (options.db && options.deliverableId) {
+            createdDecisionId = crypto.randomUUID();
+            await options.db
+              .insert(decisions)
+              .values({
+                id: createdDecisionId,
+                deliverableId: options.deliverableId,
+                mastraStepId: "tool_call_approval",
+                decisionType: "tool_call_approval",
+                summary: `Aprovação humana solicitada para '${ctx.workspaceToolName}' (${policyClass}=ask).`,
+                payloadJson: approvalPayload,
+                status: "pending",
+              })
+              .catch(() => {
+                createdDecisionId = null;
+              });
+
+            const targetPath = resolveTargetPathPreview(ctx.input);
+            await emitToolTrace({
+              phase: "result",
+              toolName: ctx.workspaceToolName,
+              ...(targetPath ? { targetPath } : {}),
+              durationMs: 0,
+              status: "error",
+              summary: `Suspenso aguardando aprovação humana (${createdDecisionId ?? toolCallId}).`,
+            });
+          }
+
+          return {
+            proceed: false as const,
+            output: {
+              suspended: true,
+              approvalRequired: true,
+              decisionId: createdDecisionId,
+              toolCallId,
+              error: `Ação '${ctx.workspaceToolName}' suspensa aguardando aprovação humana na Caixa de Decisões.`,
+            },
+          };
+        }
       }
 
       if (ctx.workspaceToolName === WORKSPACE_TOOLS.FILESYSTEM.READ_FILE) {

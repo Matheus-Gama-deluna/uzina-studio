@@ -399,7 +399,12 @@ export const AgencySessionControlResponseSchema = z
   .object({
     ok: z.boolean(),
     sessionId: z.string().min(1).max(160),
-    action: z.enum(["steered", "aborted", "plan_resolved"]),
+    action: z.enum([
+      "steered",
+      "aborted",
+      "plan_resolved",
+      "tool_approval_resolved",
+    ]),
     status: z.enum(["accepted", "aborted", "resumed"]),
     mode: AgencyControllerModeIdSchema.nullable(),
   })

@@ -231,7 +231,8 @@ export async function collectOrganizationKnownSecrets(
     if (
       !profile.encryptedApiKey ||
       (!isProviderType(profile.providerType) &&
-        profile.providerType !== "github_pat")
+        profile.providerType !== "github_pat" &&
+        profile.providerType !== "google_stitch")
     ) {
       continue;
     }

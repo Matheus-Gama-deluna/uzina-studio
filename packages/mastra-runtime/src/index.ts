@@ -5,6 +5,8 @@ export * from "./memories.js";
 export * from "./qmd.js";
 export * from "./codebase.js";
 export * from "./prototypes.js";
+export * from "./mcp-gateway.js";
+export * from "./stitch-client.js";
 export * from "./finops.js";
 export * from "./model-resolver.js";
 export * from "./processors.js";

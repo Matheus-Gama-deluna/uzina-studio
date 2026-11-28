@@ -27,6 +27,32 @@ export const SemanticDiffFileSchema = z.object({
 });
 export type SemanticDiffFile = z.infer<typeof SemanticDiffFileSchema>;
 
+export const ToolCallApprovalCategorySchema = z.enum([
+  "read",
+  "edit",
+  "execute",
+  "mcp",
+  "other",
+]);
+export type ToolCallApprovalCategory = z.infer<
+  typeof ToolCallApprovalCategorySchema
+>;
+
+export const ToolCallApprovalPayloadSchema = z
+  .object({
+    toolCallId: z.string().trim().min(1).max(160),
+    toolName: z.string().trim().min(1).max(160),
+    category: ToolCallApprovalCategorySchema,
+    sanitizedArgsSummary: z.string().max(1000),
+    sessionId: z.string().trim().min(1).max(160).nullable().optional(),
+    runId: z.string().trim().min(1).max(160).nullable().optional(),
+    policyClass: z.enum(["readCode", "writeFiles"]).optional(),
+  })
+  .strict();
+export type ToolCallApprovalPayload = z.infer<
+  typeof ToolCallApprovalPayloadSchema
+>;
+
 export const ToolCallTracePayloadSchema = z.object({
   phase: z.enum(["start", "result"]),
   toolName: z.string().min(1).max(120),

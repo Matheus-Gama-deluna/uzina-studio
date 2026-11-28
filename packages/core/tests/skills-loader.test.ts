@@ -20,6 +20,7 @@ const EXPECTED_SKILL_NAMES = [
   "release-briefing-and-retro",
   "safe-db-migrations",
   "secure-code-audit",
+  "stitch-prototyping-loop",
   "systematic-debugging-3-strikes",
   "test-quality-engineering",
   "threat-modeling-stride-fmea",
@@ -38,8 +39,8 @@ afterEach(() => {
   }
 });
 
-describe("skills-loader — 16 skills nativas SKILL.md", () => {
-  test("carrega e valida todas as 16 skills reais de packages/skills/", () => {
+describe("skills-loader — 17 skills nativas SKILL.md", () => {
+  test("carrega e valida todas as 17 skills reais de packages/skills/", () => {
     const skills = loadNativeSkills({ strictBudgets: true });
     expect(skills.map((s) => s.name)).toEqual(EXPECTED_SKILL_NAMES);
     for (const skill of skills) {
@@ -55,6 +56,7 @@ describe("skills-loader — 16 skills nativas SKILL.md", () => {
       "contract-first-msw",
       "property-based-and-mutation-qa",
       "safe-db-migrations",
+      "stitch-prototyping-loop",
       "systematic-debugging-3-strikes",
       "test-quality-engineering",
     ]);

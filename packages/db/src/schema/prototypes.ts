@@ -29,6 +29,7 @@ export const designPrototypes = pgTable(
     source: text("source").$type<PrototypeSource>().notNull(),
     title: text("title").notNull(),
     htmlStoragePath: text("html_storage_path").notNull(),
+    screenshotStoragePath: text("screenshot_storage_path"),
     tokensJson: jsonb("tokens_json").$type<DesignTokensW3C>().notNull(),
     wireframeMermaid: text("wireframe_mermaid"),
     approved: boolean("approved").notNull().default(false),

@@ -252,3 +252,14 @@
   - [x] `HarnessRuntimeOptionsSchema`, `createUzinaStuckDetectorProcessor` (`TripWire`), `buildCacheableSystemInstructions`, `resolveFallbackChainForRole`, `UzinaVaultModelGateway`, `AST_EDIT` (`@ast-grep/napi`), `requireReadBeforeWrite`, `maxProcessorRetries: 3`, `prepareStep`, `structuredOutput` e `cacheReadTokens`
   * [x] `offloadToolResultPayload` + `createUzinaToolResultOffloadProcessor` (`.uzina/scratch/` + `.git/info/exclude`), `ToolCallFilter`, `UnicodeNormalizer`, `splitToolsForProgressiveDisclosure`, `skillResultRedactor`, `activateAfterIdle`, `mergeUzinaWorkingMemoryScoped`, `createReadOnlyAuditorMemory`, `copyThreadForForkedSubagent`, `createUzinaThreadLock` (`409 THREAD_LOCKED`), subagentes governados e `QmdReranker` top-20
   - [x] `packages/mastra-runtime/tests/wave1-slices-43-44.test.ts` (`16/16 passed`) + `node scripts/check-no-ee.mjs` (`0`) + `pnpm verify` (`34/34 OK`)
+
+---
+
+## Plano Mestre Evolução v3 — Wave 2: Slice 45 (`feat/wave-2-slice-45-hitl-mcp-stitch-browser`)
+> Plano Mestre: `docs/planos/plano-mestre-evolucao-agentes-v3-slices-43-50.md` · Dossiê: `docs/slices/slice-45-hitl-mcp-stitch-streaming-browser.md`
+
+- [x] **Slice 45 (Wave 2) — HITL Native Approval, `@mastra/mcp`, `@mastra/ai-sdk`, `@google/stitch-sdk` & `@mastra/agent-browser`**
+  - [x] Contratos `mcp-config.ts`, `tool_call_approval`, `google_stitch`, `StitchGenerateScreenRequestSchema` + migração `0015_workable_may_parker.sql` (`mcp_servers` + `screenshot_storage_path`)
+  - [x] `mcp-gateway.ts` (CRUD AES-256-GCM anti-SSRF, `MCPClient`, `MCPServer` read-only Apache 2.0 puro sem `fga`), `controller.ts` (`toolCategoryResolver`, `AgentBrowser`, `respondToSessionToolApprovalScoped`), `workspace-adapter.ts` + `service.ts` (HITL `tool_call_approval`)
+  - [x] `stitch-client.ts` (`@google/stitch-sdk`, fallback LLM resiliente, sanitização XSS reforçada, PNG fora de `public/`), 4 tools `ux_designer`, skill `stitch-prototyping-loop/SKILL.md`, `runAgentBrowserVisualEvidence` + `two-stage-verifier.ts`
+  - [x] `withSseHeartbeat` (`@mastra/ai-sdk`), rotas `/api/mcp`, `/api/projects/[id]/mcp`, `/api/prototypes/[id]/image`, UI Estúdio/Provedores e `uzina doctor` probe Stitch CLI

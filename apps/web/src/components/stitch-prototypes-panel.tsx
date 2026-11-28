@@ -7,6 +7,8 @@ import {
   StitchMcpSyncResponseSchema,
   type DesignPrototype,
   type PrototypeLevel,
+  type StitchDeviceType,
+  type StitchModelId,
 } from "@uzina/contracts";
 import { CheckCircle2, Layers, RefreshCw, Sparkles, Upload } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -21,6 +23,10 @@ export function StitchPrototypesPanel({ projectId }: StitchPrototypesPanelProps)
   const [title, setTitle] = useState("");
   const [htmlInput, setHtmlInput] = useState("");
   const [specSummary, setSpecSummary] = useState("");
+  const [stitchPrompt, setStitchPrompt] = useState("");
+  const [stitchDevice, setStitchDevice] = useState<StitchDeviceType>("DESKTOP");
+  const [stitchModel, setStitchModel] = useState<StitchModelId>("GEMINI_3_FLASH");
+  const [variantsCount, setVariantsCount] = useState<1 | 2 | 3>(1);
   const [panelMsg, setPanelMsg] = useState<string | null>(null);
   const [panelErr, setPanelErr] = useState<string | null>(null);
 
@@ -140,6 +146,41 @@ export function StitchPrototypesPanel({ projectId }: StitchPrototypesPanelProps)
     },
   });
 
+  const stitchGenerateMutation = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/projects/${projectId}/prototypes/stitch`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: variantsCount > 1 ? "generate_variants" : "generate_screen",
+          prompt: stitchPrompt.trim(),
+          device: stitchDevice,
+          model: stitchModel,
+          variantsCount,
+        }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        throw new Error(body?.error ?? "Falha ao gerar tela via Google Stitch.");
+      }
+      return StitchMcpSyncResponseSchema.parse(await res.json());
+    },
+    onSuccess: async (res) => {
+      setPanelErr(null);
+      setPanelMsg(res.detail);
+      setStitchPrompt("");
+      await queryClient.invalidateQueries({
+        queryKey: ["project-prototypes", projectId],
+      });
+    },
+    onError: (err: Error) => {
+      setPanelMsg(null);
+      setPanelErr(err.message);
+    },
+  });
+
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setPanelErr(null);
@@ -191,6 +232,76 @@ export function StitchPrototypesPanel({ projectId }: StitchPrototypesPanelProps)
           {panelErr}
         </div>
       )}
+
+      <div className="space-y-2 rounded border border-border-subtle bg-inset p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-medium text-fg-primary">
+            Gerar com Google Stitch SDK
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px] tabular-nums">
+            <select
+              aria-label="Dispositivo Stitch"
+              value={stitchDevice}
+              onChange={(e) =>
+                setStitchDevice(e.target.value as StitchDeviceType)
+              }
+              className="rounded border border-border-subtle bg-surface px-2 py-1 text-fg-secondary"
+            >
+              <option value="DESKTOP">DESKTOP</option>
+              <option value="MOBILE">MOBILE</option>
+              <option value="TABLET">TABLET</option>
+            </select>
+            <select
+              aria-label="Modelo Stitch"
+              value={stitchModel}
+              onChange={(e) => setStitchModel(e.target.value as StitchModelId)}
+              className="rounded border border-border-subtle bg-surface px-2 py-1 text-fg-secondary"
+            >
+              <option value="GEMINI_3_FLASH">GEMINI_3_FLASH</option>
+              <option value="GEMINI_3_PRO">GEMINI_3_PRO</option>
+            </select>
+            <select
+              aria-label="Variantes Stitch"
+              value={variantsCount}
+              onChange={(e) =>
+                setVariantsCount(Number(e.target.value) as 1 | 2 | 3)
+              }
+              className="rounded border border-border-subtle bg-surface px-2 py-1 text-fg-secondary"
+            >
+              <option value={1}>1 tela</option>
+              <option value={2}>2 variantes</option>
+              <option value={3}>3 variantes</option>
+            </select>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="text"
+            data-testid="stitch-generate-prompt"
+            value={stitchPrompt}
+            onChange={(e) => setStitchPrompt(e.target.value)}
+            placeholder="Descreva a tela (ex: Cockpit FinOps com cards KPI e tabela de custos)"
+            className="min-w-0 flex-1 rounded border border-border-subtle bg-surface px-3 py-1.5 text-xs text-fg-primary placeholder:text-fg-muted focus:border-accent focus:outline-none"
+          />
+          <button
+            type="button"
+            data-testid="stitch-generate-btn"
+            disabled={
+              stitchGenerateMutation.isPending ||
+              stitchPrompt.trim().length < 4
+            }
+            onClick={() => stitchGenerateMutation.mutate()}
+            className="inline-flex items-center gap-1.5 rounded border border-accent/50 bg-accent/15 px-3 py-1.5 text-xs font-medium text-fg-primary transition-colors hover:bg-accent/25 disabled:opacity-50"
+          >
+            <Sparkles className="size-3.5" strokeWidth={1.75} />
+            <span>
+              {stitchGenerateMutation.isPending
+                ? "Gerando..."
+                : "Gerar Protótipo"}
+            </span>
+          </button>
+        </div>
+      </div>
 
       <form onSubmit={handleSubmit} className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -287,8 +398,13 @@ export function StitchPrototypesPanel({ projectId }: StitchPrototypesPanelProps)
                   <h3 className="truncate text-xs font-semibold text-fg-primary">
                     {proto.title}
                   </h3>
-                  <p className="font-mono text-[10px] text-fg-muted">
-                    Nível {proto.level} · {proto.source}
+                  <p className="font-mono text-[10px] tabular-nums text-fg-muted">
+                    Nível {proto.level} ·{" "}
+                    {proto.source === "stitch_sdk"
+                      ? "Stitch SDK"
+                      : proto.source === "llm_fallback"
+                        ? "Fallback LLM"
+                        : proto.source}
                   </p>
                 </div>
 
@@ -317,13 +433,26 @@ export function StitchPrototypesPanel({ projectId }: StitchPrototypesPanelProps)
                 </button>
               </div>
 
-              <iframe
-                sandbox=""
-                data-testid="prototype-preview-iframe"
-                title={proto.title}
-                src={proto.previewUrl}
-                className="h-44 w-full max-w-full rounded border border-border-subtle bg-canvas"
-              />
+              <div
+                className={
+                  proto.screenshotUrl ? "grid gap-2 sm:grid-cols-2" : ""
+                }
+              >
+                <iframe
+                  sandbox=""
+                  data-testid="prototype-preview-iframe"
+                  title={proto.title}
+                  src={proto.previewUrl}
+                  className="h-44 w-full max-w-full rounded border border-border-subtle bg-canvas"
+                />
+                {proto.screenshotUrl && (
+                  <img
+                    src={proto.screenshotUrl}
+                    alt={`Screenshot Stitch — ${proto.title}`}
+                    className="h-44 w-full rounded border border-border-subtle bg-canvas object-cover"
+                  />
+                )}
+              </div>
 
               <pre
                 data-testid="prototype-tokens-box"

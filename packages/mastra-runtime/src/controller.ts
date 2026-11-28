@@ -1,6 +1,11 @@
 import crypto from "node:crypto";
+import { AgentBrowser } from "@mastra/agent-browser";
 import { Agent } from "@mastra/core/agent";
-import { AgentController, type Session } from "@mastra/core/agent-controller";
+import {
+  AgentController,
+  type Session,
+  type ToolCategory,
+} from "@mastra/core/agent-controller";
 import type { MastraModelConfig } from "@mastra/core/llm";
 import type { ProcessInputStepArgs } from "@mastra/core/processors";
 import { RequestContext } from "@mastra/core/request-context";
@@ -46,6 +51,66 @@ const MAX_ACTIVE_SESSIONS = 200;
 
 export interface ThreadLockRegistryLike {
   threadLocks: Map<string, { ownerSessionId: string; acquiredAt: number }>;
+}
+
+export function resolveUzinaToolCategory(toolName: string): ToolCategory {
+  const lower = toolName.trim().toLowerCase();
+  if (!lower) return "other";
+  if (lower.startsWith("mcp_") || lower.includes("mcp")) {
+    return "mcp";
+  }
+  if (
+    lower.includes("write") ||
+    lower.includes("edit") ||
+    lower.includes("patch") ||
+    lower.includes("delete") ||
+    lower.includes("stitch_generate") ||
+    lower.includes("stitch_edit") ||
+    lower.includes("stitch_sync")
+  ) {
+    return "edit";
+  }
+  if (
+    lower.includes("exec") ||
+    lower.includes("run_") ||
+    lower.includes("shell") ||
+    lower.includes("command") ||
+    lower.includes("browser_")
+  ) {
+    return "execute";
+  }
+  if (
+    lower.includes("read") ||
+    lower.includes("list") ||
+    lower.includes("grep") ||
+    lower.includes("search") ||
+    lower.includes("query") ||
+    lower.includes("inspect") ||
+    lower.includes("check") ||
+    lower.includes("trace") ||
+    lower.includes("analyze") ||
+    lower.includes("validate") ||
+    lower.includes("stat") ||
+    lower.includes("lsp")
+  ) {
+    return "read";
+  }
+  return "other";
+}
+
+export function createUzinaAgentBrowser(options?: {
+  headless?: boolean;
+  scope?: "thread" | "shared";
+}): AgentBrowser | undefined {
+  try {
+    return new AgentBrowser({
+      headless: options?.headless ?? true,
+      scope: options?.scope ?? "thread",
+      viewport: { width: 1280, height: 720 },
+    });
+  } catch {
+    return undefined;
+  }
 }
 
 export function createUzinaThreadLock(
@@ -421,6 +486,8 @@ export async function getOrCreateUzinaAgentController(params: {
     storage,
     memory,
     agent: backingAgent,
+    toolCategoryResolver: resolveUzinaToolCategory,
+    browser: () => createUzinaAgentBrowser(),
     subagents: [
       {
         id: "codebase_scout",
@@ -590,6 +657,13 @@ export async function createControlledAgencySession(params: {
 
   if (safeMode !== "discovery") {
     await session.mode.switch({ modeId: safeMode }).catch(() => undefined);
+  }
+
+  if (safeMode === "build" || safeMode === "review") {
+    session.onBeforeAgentEnd(async (event) => {
+      if (event.reason === "error") return;
+      recordLastActivity(registry, sessionId);
+    });
   }
 
   const record: ManagedControllerSession = {
@@ -799,6 +873,48 @@ export async function abortSessionScoped(
     status: "aborted",
     mode: record.currentMode,
   });
+}
+
+export async function respondToSessionToolApprovalScoped(
+  _db: UzinaDb,
+  params: {
+    sessionId: string;
+    organizationId: string;
+    toolCallId: string;
+    decision: "approve" | "decline" | "always_allow_category";
+    reason?: string;
+  }
+): Promise<AgencySessionControlResponse> {
+  const record = getManagedSessionForOrg(
+    params.sessionId,
+    params.organizationId
+  );
+
+  await record.session.respondToToolApproval({
+    decision: params.decision,
+    toolCallId: params.toolCallId,
+    ...(params.reason ? { declineContext: { reason: params.reason } } : {}),
+  });
+
+  record.lastActivityAt = Date.now();
+
+  return AgencySessionControlResponseSchema.parse({
+    ok: true,
+    sessionId: record.sessionId,
+    action: "tool_approval_resolved",
+    status: "resumed",
+    mode: record.currentMode,
+  });
+}
+
+function recordLastActivity(
+  registry: ReturnType<typeof getControllerRegistry>,
+  sessionId: string
+): void {
+  const rec = registry.sessions.get(sessionId);
+  if (rec) {
+    rec.lastActivityAt = Date.now();
+  }
 }
 
 export async function resolveSessionPlanScoped(

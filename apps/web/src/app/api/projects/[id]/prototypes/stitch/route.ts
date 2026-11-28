@@ -7,6 +7,7 @@ import {
 import { NextResponse } from "next/server";
 import { isUuid, jsonError } from "@/lib/api-utils";
 import { WORKSPACE_WRITE_ROLES, requireOrgRole } from "@/lib/rbac";
+import { tryGetServerMasterKey } from "@/lib/vault";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -53,6 +54,7 @@ export async function POST(
       organizationId: auth.actor.organizationId,
       projectId,
       input: parsed.data,
+      masterKey: tryGetServerMasterKey(),
     });
     return NextResponse.json(res, { status: 200 });
   } catch (err) {

@@ -70,7 +70,10 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { WorkflowRuntimeError } from "./errors.js";
 import { createExecutiveCopilotAgent } from "./agents/executive-copilot.js";
 import { BackgroundTasksRegistry } from "./background-tasks.js";
-import { destroyAgentController } from "./controller.js";
+import {
+  destroyAgentController,
+  respondToSessionToolApprovalScoped,
+} from "./controller.js";
 import { recordExecutionEvent } from "./event-bus.js";
 import { getProjectAccumulatedCostUsd } from "./finops.js";
 import {
@@ -936,6 +939,56 @@ export async function createMastraRuntime(
             deliverableId,
             organizationId
           );
+
+          if (lockedDecision.decisionType === "tool_call_approval") {
+            const updatedRows = await options.db
+              .update(decisions)
+              .set({
+                status: parsedDecisionInput.status,
+                humanFeedback: parsedDecisionInput.humanFeedback ?? null,
+                resolvedBy: resolvedByUserId ?? null,
+                resolvedAt: new Date(),
+                updatedAt: new Date(),
+              })
+              .where(
+                and(eq(decisions.id, decisionId), eq(decisions.status, "pending"))
+              )
+              .returning();
+
+            const updated = updatedRows[0];
+            if (!updated) {
+              throw new WorkflowRuntimeError({
+                statusCode: 409,
+                code: "DECISION_ALREADY_RESOLVED",
+                message: "Decisão resolvida concorrentemente por outro operador.",
+              });
+            }
+
+            const payloadObj = lockedDecision.payloadJson ?? {};
+            const sessionId =
+              typeof payloadObj.sessionId === "string"
+                ? payloadObj.sessionId
+                : null;
+            const toolCallId =
+              typeof payloadObj.toolCallId === "string"
+                ? payloadObj.toolCallId
+                : null;
+
+            if (sessionId && toolCallId) {
+              await respondToSessionToolApprovalScoped(options.db, {
+                sessionId,
+                organizationId,
+                toolCallId,
+                decision:
+                  parsedDecisionInput.status === "approved"
+                    ? "approve"
+                    : "decline",
+                reason: parsedDecisionInput.humanFeedback,
+              }).catch(() => undefined);
+            }
+
+            return updated;
+          }
 
           if (!current.mastraRunId) {
             throw new WorkflowRuntimeError({

@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ToolsInput } from "@mastra/core/agent";
 import { createTool } from "@mastra/core/tools";
+import { z } from "zod";
 import { readSymbolSliceFromWorkspace } from "@uzina/codebase-intel";
 import {
   ChangeImpactInputSchema,
@@ -29,6 +30,9 @@ import {
   RequirementConflictCheckOutputSchema,
   SecurityFindingsQueryInputSchema,
   SecurityFindingsQueryOutputSchema,
+  StitchDesignSystemSyncSchema,
+  StitchEditScreenRequestSchema,
+  StitchGenerateScreenRequestSchema,
   SymbolCallGraphInputSchema,
   SymbolCallGraphOutputSchema,
   TestAntiPatternAuditInputSchema,
@@ -51,10 +55,16 @@ import {
   assertPathInsideWorkspace,
   auditTestDirectory,
   auditTestSource,
+  extractW3CDesignTokens,
   mergeTestAuditReports,
   redactSensitiveText,
   sanitizePrototypeHtml,
 } from "@uzina/core";
+import {
+  editStitchScreenScoped,
+  generateStitchScreensScoped,
+  syncStitchDesignSystemScoped,
+} from "../stitch-client.js";
 import {
   clients,
   codebaseFiles,
@@ -2140,6 +2150,145 @@ export function createRoleSpecializedToolsMap(
     },
   });
 
+  const stitchGenerateScreenTool = createTool({
+    id: "stitch_generate_screen",
+    description:
+      "Gera uma nova tela/protótipo UI via Google Stitch SDK (ou fallback LLM resiliente) e salva HTML/PNG no Estúdio Visual.",
+    inputSchema: StitchGenerateScreenRequestSchema.extend({
+      projectId: z.uuid().optional(),
+    }),
+    execute: async (inputData, context) => {
+      const actor = resolveActorFromContext(context);
+      if (!WRITE_ROLES.has(actor.role)) {
+        throw new Error("FORBIDDEN: perfil auditor não pode gerar protótipos.");
+      }
+      const projectId = resolveProjectIdFromContext(inputData.projectId, context);
+      if (!projectId) {
+        throw new Error("projectId é obrigatório para stitch_generate_screen.");
+      }
+      return generateStitchScreensScoped(deps.db, {
+        organizationId: actor.organizationId,
+        projectId,
+        masterKey: deps.masterKey,
+        dataDir: deps.dataDir,
+        extractTokens: extractW3CDesignTokens,
+        input: {
+          prompt: inputData.prompt,
+          ...(inputData.title ? { title: inputData.title } : {}),
+          device: inputData.device,
+          model: inputData.model,
+          variantsCount: 1,
+          ...(inputData.deliverableId !== undefined
+            ? { deliverableId: inputData.deliverableId }
+            : {}),
+        },
+      });
+    },
+  });
+
+  const stitchGenerateVariantsTool = createTool({
+    id: "stitch_generate_variants",
+    description:
+      "Gera 2 a 3 variantes visuais paralelas via Google Stitch SDK para comparação no Estúdio Visual.",
+    inputSchema: StitchGenerateScreenRequestSchema.extend({
+      projectId: z.uuid().optional(),
+      variantsCount: z.number().int().min(2).max(3).default(2),
+    }),
+    execute: async (inputData, context) => {
+      const actor = resolveActorFromContext(context);
+      if (!WRITE_ROLES.has(actor.role)) {
+        throw new Error("FORBIDDEN: perfil auditor não pode gerar variantes.");
+      }
+      const projectId = resolveProjectIdFromContext(inputData.projectId, context);
+      if (!projectId) {
+        throw new Error("projectId é obrigatório para stitch_generate_variants.");
+      }
+      return generateStitchScreensScoped(deps.db, {
+        organizationId: actor.organizationId,
+        projectId,
+        masterKey: deps.masterKey,
+        dataDir: deps.dataDir,
+        extractTokens: extractW3CDesignTokens,
+        input: {
+          prompt: inputData.prompt,
+          ...(inputData.title ? { title: inputData.title } : {}),
+          device: inputData.device,
+          model: inputData.model,
+          variantsCount: inputData.variantsCount,
+          ...(inputData.deliverableId !== undefined
+            ? { deliverableId: inputData.deliverableId }
+            : {}),
+        },
+      });
+    },
+  });
+
+  const stitchEditScreenTool = createTool({
+    id: "stitch_edit_screen",
+    description:
+      "Itera uma tela Stitch existente aplicando feedback textual de design ou acessibilidade.",
+    inputSchema: StitchEditScreenRequestSchema.extend({
+      projectId: z.uuid().optional(),
+    }),
+    execute: async (inputData, context) => {
+      const actor = resolveActorFromContext(context);
+      if (!WRITE_ROLES.has(actor.role)) {
+        throw new Error("FORBIDDEN: perfil auditor não pode editar protótipos.");
+      }
+      const projectId = resolveProjectIdFromContext(inputData.projectId, context);
+      if (!projectId) {
+        throw new Error("projectId é obrigatório para stitch_edit_screen.");
+      }
+      return editStitchScreenScoped(deps.db, {
+        organizationId: actor.organizationId,
+        projectId,
+        masterKey: deps.masterKey,
+        dataDir: deps.dataDir,
+        extractTokens: extractW3CDesignTokens,
+        input: {
+          screenId: inputData.screenId,
+          ...(inputData.prototypeId ? { prototypeId: inputData.prototypeId } : {}),
+          feedback: inputData.feedback,
+          device: inputData.device,
+          model: inputData.model,
+        },
+      });
+    },
+  });
+
+  const stitchSyncDesignSystemTool = createTool({
+    id: "stitch_sync_design_system",
+    description:
+      "Sincroniza o contrato .uzina/DESIGN.md e tokens W3C DTCG com o Google Stitch (com suporte a extração por URL pública validada anti-SSRF).",
+    inputSchema: StitchDesignSystemSyncSchema.extend({
+      projectId: z.uuid().optional(),
+    }),
+    execute: async (inputData, context) => {
+      const actor = resolveActorFromContext(context);
+      if (!WRITE_ROLES.has(actor.role)) {
+        throw new Error(
+          "FORBIDDEN: perfil auditor não pode sincronizar Design System."
+        );
+      }
+      const projectId = resolveProjectIdFromContext(inputData.projectId, context);
+      if (!projectId) {
+        throw new Error(
+          "projectId é obrigatório para stitch_sync_design_system."
+        );
+      }
+      return syncStitchDesignSystemScoped(deps.db, {
+        organizationId: actor.organizationId,
+        projectId,
+        masterKey: deps.masterKey,
+        workspaceRoot: deps.workspaceRoot,
+        input: {
+          ...(inputData.sourceUrl ? { sourceUrl: inputData.sourceUrl } : {}),
+          syncToDesignMd: inputData.syncToDesignMd,
+        },
+      });
+    },
+  });
+
   return {
     trace_symbol_call_graph: traceSymbolCallGraphTool,
     analyze_change_impact: analyzeChangeImpactTool,
@@ -2155,6 +2304,10 @@ export function createRoleSpecializedToolsMap(
     run_test_anti_pattern_audit: runTestAntiPatternAuditTool,
     inspect_worktrees_and_locks: inspectWorktreesAndLocksTool,
     distill_retrospective_memory: distillRetrospectiveMemoryTool,
+    stitch_generate_screen: stitchGenerateScreenTool,
+    stitch_generate_variants: stitchGenerateVariantsTool,
+    stitch_edit_screen: stitchEditScreenTool,
+    stitch_sync_design_system: stitchSyncDesignSystemTool,
   };
 }
 
@@ -2191,6 +2344,12 @@ export function selectRoleSpecializedTools(params: {
     pick("read_design_system_contract");
     pick("inspect_prototype_version");
     pick("validate_color_contrast_and_tokens");
+    if (WRITE_ROLES.has(params.actorRole)) {
+      pick("stitch_generate_screen");
+      pick("stitch_generate_variants");
+      pick("stitch_edit_screen");
+      pick("stitch_sync_design_system");
+    }
   }
 
   if (params.role === "qa_appsec") {

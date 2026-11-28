@@ -933,7 +933,10 @@ export async function resolveAgencyTeamWithTieringScoped(
     .where(eq(providerProfiles.organizationId, organizationId))
     .orderBy(desc(providerProfiles.isDefault), desc(providerProfiles.updatedAt));
 
-  const primaryProvider = profiles.find((p) => p.providerType !== "github_pat");
+  const primaryProvider = profiles.find(
+    (p) =>
+      p.providerType !== "github_pat" && p.providerType !== "google_stitch"
+  );
   const bindings = primaryProvider?.roleBindingsJson ?? {};
   const providerPrefix = primaryProvider?.providerType ?? "google";
 
@@ -1093,6 +1096,7 @@ export async function getSystemReadinessScoped(
   const activeProviders = providers.filter(
     (p) =>
       p.providerType !== "github_pat" &&
+      p.providerType !== "google_stitch" &&
       (Boolean(p.encryptedApiKey) || p.providerType === "ollama")
   );
   const llmProviderConfigured = activeProviders.length > 0;

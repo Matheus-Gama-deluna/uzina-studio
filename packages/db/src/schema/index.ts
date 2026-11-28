@@ -7,3 +7,4 @@ export * from "./codebase.js";
 export * from "./prototypes.js";
 export * from "./finops.js";
 export * from "./notifications.js";
+export * from "./mcp.js";

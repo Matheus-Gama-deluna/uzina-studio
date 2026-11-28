@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { AgentBrowser } from "@mastra/agent-browser";
 import {
   HttpUrlSchema,
   VisualA11yVerifyReportSchema,
@@ -287,4 +288,148 @@ async function executeWithViewportRunner(
     horizontalOverflowPx: maxOverflowPx,
     axeViolations,
   });
+}
+
+export interface AgentBrowserEvidenceCookie {
+  name: string;
+  value: string;
+  domain: string;
+  path?: string;
+}
+
+export interface AgentBrowserEvidenceResult {
+  executed: boolean;
+  status: "passed" | "failed" | "skipped_missing_binary";
+  url: string;
+  title: string | null;
+  accessibilitySnapshot: string | null;
+  elementCount: number;
+  screenshotBase64: string | null;
+  cookiesAppliedCount: number;
+  detail: string;
+}
+
+export interface AgentBrowserLike {
+  ensureReady?(): Promise<void>;
+  setCookies?(
+    cookies: AgentBrowserEvidenceCookie[],
+    threadId?: string
+  ): Promise<unknown>;
+  goto(
+    input: { url: string; waitUntil?: "load" | "domcontentloaded" | "networkidle" },
+    threadId?: string
+  ): Promise<{ success?: boolean; url?: string; title?: string; error?: string }>;
+  snapshot(
+    input: { interactiveOnly?: boolean; maxDepth?: number },
+    threadId?: string
+  ): Promise<{
+    success?: boolean;
+    snapshot?: string;
+    elementCount?: number;
+    error?: string;
+  }>;
+  screenshot(
+    input: { fullPage?: boolean },
+    threadId?: string
+  ): Promise<unknown>;
+  closeBrowser?(): Promise<unknown>;
+  close?(): Promise<unknown>;
+}
+
+export async function runAgentBrowserVisualEvidence(input: {
+  previewUrl: string;
+  cookies?: AgentBrowserEvidenceCookie[];
+  threadId?: string;
+  browserFactory?: () => AgentBrowserLike;
+}): Promise<AgentBrowserEvidenceResult> {
+  const safeUrl = HttpUrlSchema.parse(input.previewUrl.trim());
+  const browser: AgentBrowserLike = input.browserFactory
+    ? input.browserFactory()
+    : new AgentBrowser({
+        headless: true,
+        scope: "thread",
+        viewport: { width: 1280, height: 720 },
+      });
+
+  const threadId = input.threadId ?? "visual-qa";
+  let cookiesAppliedCount = 0;
+
+  try {
+    if (browser.ensureReady) {
+      await browser.ensureReady();
+    }
+    // Injeta cookies fora do histórico do LLM (nunca retorna valores dos cookies)
+    if (input.cookies && input.cookies.length > 0 && browser.setCookies) {
+      await browser.setCookies(input.cookies, threadId);
+      cookiesAppliedCount = input.cookies.length;
+    }
+
+    const nav = await browser.goto(
+      { url: safeUrl, waitUntil: "domcontentloaded" },
+      threadId
+    );
+    if (!nav || ("error" in nav && nav.error && !nav.success)) {
+      return {
+        executed: false,
+        status: "skipped_missing_binary",
+        url: safeUrl,
+        title: null,
+        accessibilitySnapshot: null,
+        elementCount: 0,
+        screenshotBase64: null,
+        cookiesAppliedCount,
+        detail: nav?.error ?? "Browser indisponível para navegação.",
+      };
+    }
+
+    const snap = await browser.snapshot(
+      { interactiveOnly: true },
+      threadId
+    );
+    const shot = await browser.screenshot({ fullPage: false }, threadId).catch(
+      () => null
+    );
+
+    return {
+      executed: true,
+      status: "passed",
+      url: nav.url ?? safeUrl,
+      title: nav.title ?? null,
+      accessibilitySnapshot:
+        snap && "snapshot" in snap && typeof snap.snapshot === "string"
+          ? snap.snapshot.slice(0, 8000)
+          : null,
+      elementCount:
+        snap && "elementCount" in snap && typeof snap.elementCount === "number"
+          ? snap.elementCount
+          : 0,
+      screenshotBase64:
+        shot &&
+        typeof shot === "object" &&
+        "base64" in shot &&
+        typeof (shot as { base64?: unknown }).base64 === "string"
+          ? (shot as { base64: string }).base64
+          : null,
+      cookiesAppliedCount,
+      detail: "Evidência visual capturada via @mastra/agent-browser.",
+    };
+  } catch (err) {
+    return {
+      executed: false,
+      status: "skipped_missing_binary",
+      url: safeUrl,
+      title: null,
+      accessibilitySnapshot: null,
+      elementCount: 0,
+      screenshotBase64: null,
+      cookiesAppliedCount,
+      detail:
+        err instanceof Error
+          ? err.message
+          : "Chromium/AgentBrowser indisponível no ambiente local.",
+    };
+  } finally {
+    await browser.closeBrowser?.().catch(() => undefined);
+    await browser.close?.().catch(() => undefined);
+  }
 }

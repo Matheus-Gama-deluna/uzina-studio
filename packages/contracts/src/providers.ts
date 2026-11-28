@@ -46,6 +46,24 @@ export const ProviderProfilePublicSchema = z
   .strict();
 export type ProviderProfilePublic = z.infer<typeof ProviderProfilePublicSchema>;
 
+export const DEFAULT_GOOGLE_STITCH_BASE_URL = "https://stitch.googleapis.com/mcp";
+
+export function isAllowedStitchApiBaseUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return (
+      parsed.protocol === "https:" &&
+      parsed.hostname.toLowerCase() === "stitch.googleapis.com" &&
+      (parsed.port === "" || parsed.port === "443") &&
+      (parsed.pathname === "/mcp" || parsed.pathname === "/mcp/") &&
+      !parsed.search &&
+      !parsed.hash
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function isAllowedGitHubApiBaseUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl.trim());
@@ -117,6 +135,18 @@ export const CreateProviderProfileSchema = z
           "GitHub PAT aceita exclusivamente https://api.github.com como Base URL.",
       });
     }
+    if (
+      val.providerType === "google_stitch" &&
+      val.baseUrl &&
+      !isAllowedStitchApiBaseUrl(val.baseUrl)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["baseUrl"],
+        message:
+          "Google Stitch aceita exclusivamente https://stitch.googleapis.com/mcp como Base URL.",
+      });
+    }
   });
 export type CreateProviderProfileInput = z.infer<
   typeof CreateProviderProfileSchema
@@ -183,6 +213,18 @@ export const TestProviderConnectionRequestSchema = z
         path: ["baseUrl"],
         message:
           "GitHub PAT aceita exclusivamente https://api.github.com como Base URL.",
+      });
+    }
+    if (
+      val.providerType === "google_stitch" &&
+      val.baseUrl &&
+      !isAllowedStitchApiBaseUrl(val.baseUrl)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["baseUrl"],
+        message:
+          "Google Stitch aceita exclusivamente https://stitch.googleapis.com/mcp como Base URL.",
       });
     }
   });

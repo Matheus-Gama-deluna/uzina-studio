@@ -137,6 +137,11 @@ export interface UzinaCliDependencies {
   checkGitAvailable?: () => { ok: boolean; version?: string };
   checkDockerAvailable?: () => DockerCliStatus;
   probeWslDocker?: () => { available: boolean; version: string | null };
+  checkStitchCliAvailable?: () => {
+    stitchAvailable: boolean;
+    stitchVersion: string | null;
+    designMdAvailable: boolean;
+  };
   platform?: NodeJS.Platform;
   spawnServer?: (plan: SpawnServerPlan) => Promise<number>;
   entropyAudit?: (rootDir: string) => Promise<EntropyAuditReport>;
@@ -797,6 +802,33 @@ export async function runCli(
         ? "docker"
         : "worktree";
 
+    const stitchCliStatus = deps.checkStitchCliAvailable
+      ? deps.checkStitchCliAvailable()
+      : (() => {
+          const stitchRes = spawnSync("stitch", ["--version"], {
+            encoding: "utf8",
+            windowsHide: true,
+            timeout: 1500,
+          });
+          const designMdRes = spawnSync(
+            "npx",
+            ["--no-install", "@google/design.md", "--version"],
+            {
+              encoding: "utf8",
+              windowsHide: true,
+              timeout: 1500,
+            }
+          );
+          return {
+            stitchAvailable: stitchRes.status === 0,
+            stitchVersion:
+              stitchRes.status === 0
+                ? (stitchRes.stdout ?? "").trim() || "ok"
+                : null,
+            designMdAvailable: designMdRes.status === 0,
+          };
+        })();
+
     const entropyReport = parsed.entropy
       ? await (deps.entropyAudit ?? defaultCliEntropyAudit)(
           parsed.rootDir ?? cwd
@@ -809,6 +841,7 @@ export async function runCli(
       nodeOk,
       git: gitStatus,
       docker: dockerStatus,
+      stitchCli: stitchCliStatus,
       workspaceMode,
       databaseMode: dbConfig.mode,
       dataDir,

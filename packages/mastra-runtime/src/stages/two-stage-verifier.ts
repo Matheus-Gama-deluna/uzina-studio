@@ -87,6 +87,13 @@ export interface EvaluateTwoStageVerifierParams {
   stage1MatrixOverride?: readonly SpecComplianceRow[];
   evaluator?: CleanContextStageEvaluator;
   knownSecrets?: readonly string[];
+  browserEvidence?: {
+    executed: boolean;
+    status: "passed" | "failed" | "skipped_missing_binary";
+    elementCount?: number;
+    detail?: string;
+  } | null;
+  approvedPrototypeScreenshotPath?: string | null;
 }
 
 const STOP_WORDS = new Set([
@@ -540,6 +547,11 @@ export async function evaluateTwoStageVerifier(
 
   let stage2Issues = [...deterministicStage2.adversarialIssues];
   let refutingChecks = [...deterministicStage2.refutingChecksPerformed];
+  if (params.browserEvidence?.executed) {
+    refutingChecks.push(
+      `agent-browser QA (${params.browserEvidence.status}, refs=${params.browserEvidence.elementCount ?? 0})${params.approvedPrototypeScreenshotPath ? " vs preview.png Stitch" : ""}`
+    );
+  }
   let mutantRisks = [...deterministicStage2.survivingMutantRisks];
   let stage2Summary: string | undefined;
   let stage2EvaluatorPassed = true;

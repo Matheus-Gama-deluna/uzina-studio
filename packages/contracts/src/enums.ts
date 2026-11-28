@@ -46,6 +46,7 @@ export const ProviderTypeSchema = z.enum([
   "google",
   "ollama",
   "github_pat",
+  "google_stitch",
 ]);
 export type ProviderType = z.infer<typeof ProviderTypeSchema>;
 
@@ -62,6 +63,7 @@ export const DecisionTypeSchema = z.enum([
   "stage_gate_approve",
   "budget_cap_pause",
   "tool_policy_approval",
+  "tool_call_approval",
 ]);
 export type DecisionType = z.infer<typeof DecisionTypeSchema>;
 

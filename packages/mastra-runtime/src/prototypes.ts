@@ -26,6 +26,7 @@ import {
 } from "@uzina/core";
 import {
   clients,
+  deliverables,
   designAssets,
   designPrototypes,
   projectRepositories,
@@ -36,12 +37,14 @@ import {
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { WorkflowRuntimeError } from "./errors.js";
-
-const StitchRpcOutputSchema = z
-  .object({
-    screens: z.array(StitchMcpScreenSchema),
-  })
-  .strict();
+import {
+  editStitchScreenScoped,
+  generateStitchScreensScoped,
+  listStitchRemoteScreensScoped,
+  syncStitchDesignSystemScoped,
+  type StitchClientFactory,
+  type StitchLlmFallbackGenerator,
+} from "./stitch-client.js";
 
 function resolvePrototypesStorageDir(dataDir?: string): string {
   const base = dataDir ?? resolveDataDir();
@@ -62,6 +65,9 @@ function toDesignPrototypeDto(
     source: row.source,
     title: row.title,
     previewUrl: `/api/prototypes/${row.id}/preview`,
+    screenshotUrl: row.screenshotStoragePath
+      ? `/api/prototypes/${row.id}/image`
+      : null,
     tokensJson: row.tokensJson,
     wireframeMermaid: row.wireframeMermaid ?? null,
     approved: row.approved,
@@ -119,6 +125,26 @@ export async function createOrImportPrototypeScoped(
   await assertScopedProject(db, params.organizationId, params.projectId);
   const parsed = CreatePrototypeRequestSchema.parse(params.input);
 
+  if (parsed.deliverableId) {
+    const [delivRow] = await db
+      .select({ id: deliverables.id })
+      .from(deliverables)
+      .where(
+        and(
+          eq(deliverables.id, parsed.deliverableId),
+          eq(deliverables.projectId, params.projectId)
+        )
+      )
+      .limit(1);
+    if (!delivRow) {
+      throw new WorkflowRuntimeError({
+        statusCode: 404,
+        code: "DELIVERABLE_NOT_FOUND",
+        message: `Entregável '${parsed.deliverableId}' não encontrado neste projeto.`,
+      });
+    }
+  }
+
   const id = crypto.randomUUID();
   const wireframeMermaid =
     parsed.level === 1 || parsed.specSummary
@@ -174,6 +200,54 @@ export async function createOrImportPrototypeScoped(
     .returning();
 
   return toDesignPrototypeDto(inserted!);
+}
+
+export async function readPrototypeImageScoped(
+  db: UzinaDb,
+  params: { organizationId: string; prototypeId: string; dataDir?: string }
+): Promise<{ title: string; pngBuffer: Buffer }> {
+  const [row] = await db
+    .select({
+      id: designPrototypes.id,
+      title: designPrototypes.title,
+      screenshotStoragePath: designPrototypes.screenshotStoragePath,
+    })
+    .from(designPrototypes)
+    .innerJoin(projects, eq(designPrototypes.projectId, projects.id))
+    .innerJoin(clients, eq(projects.clientId, clients.id))
+    .where(
+      and(
+        eq(designPrototypes.id, params.prototypeId),
+        eq(clients.organizationId, params.organizationId)
+      )
+    )
+    .limit(1);
+
+  if (!row || !row.screenshotStoragePath) {
+    throw new WorkflowRuntimeError({
+      statusCode: 404,
+      code: "DELIVERABLE_NOT_FOUND",
+      message: `Screenshot do protótipo '${params.prototypeId}' não encontrado.`,
+    });
+  }
+
+  const storageDir = resolvePrototypesStorageDir(params.dataDir);
+  const absFile = assertPathInsideWorkspace(
+    storageDir,
+    path.basename(row.screenshotStoragePath)
+  );
+  if (!fs.existsSync(absFile)) {
+    throw new WorkflowRuntimeError({
+      statusCode: 404,
+      code: "DELIVERABLE_NOT_FOUND",
+      message: "Arquivo PNG do protótipo não encontrado no armazenamento.",
+    });
+  }
+
+  return {
+    title: row.title,
+    pngBuffer: fs.readFileSync(absFile),
+  };
 }
 
 export async function readPrototypePreviewHtmlScoped(
@@ -288,6 +362,15 @@ export async function approvePrototypeScoped(
         JSON.stringify(existing.tokensJson, null, 2),
         "utf8"
       );
+      if (existing.screenshotStoragePath) {
+        const absPngSrc = assertPathInsideWorkspace(
+          storageDir,
+          path.basename(existing.screenshotStoragePath)
+        );
+        if (fs.existsSync(absPngSrc)) {
+          fs.copyFileSync(absPngSrc, path.join(destDir, "preview.png"));
+        }
+      }
 
       if (params.input.syncDesignMd) {
         const section = renderTokensToDesignMdSection(
@@ -335,7 +418,13 @@ export async function approvePrototypeScoped(
   return toDesignPrototypeDto(updated!);
 }
 
-function runStitchMcpStdio(params: {
+const LegacyStitchRpcOutputSchema = z
+  .object({
+    screens: z.array(StitchMcpScreenSchema),
+  })
+  .strict();
+
+function runLegacyStitchMcpStdio(params: {
   command: string;
   args: string[];
   cwd: string;
@@ -384,10 +473,7 @@ function runStitchMcpStdio(params: {
           .map((l) => l.trim())
           .find((l) => l.startsWith("{"));
         if (!firstJsonLine) {
-          resolve({
-            ok: false,
-            detail: "Resposta vazia do servidor Stitch MCP.",
-          });
+          resolve({ ok: false, detail: "Resposta vazia do servidor Stitch MCP." });
           return;
         }
 
@@ -396,8 +482,7 @@ function runStitchMcpStdio(params: {
             result?: unknown;
             screens?: unknown;
           };
-          const candidate = raw.result ?? raw;
-          const parsed = StitchRpcOutputSchema.safeParse(candidate);
+          const parsed = LegacyStitchRpcOutputSchema.safeParse(raw.result ?? raw);
           if (!parsed.success) {
             resolve({
               ok: false,
@@ -428,35 +513,134 @@ export async function syncStitchMcpScreensScoped(
     organizationId: string;
     projectId: string;
     input: StitchMcpSyncRequest;
+    masterKey?: Buffer | string | null;
+    clientFactory?: StitchClientFactory;
+    llmFallback?: StitchLlmFallbackGenerator;
     mcpCommand?: { command: string; args: string[] };
     dataDir?: string;
+    workspaceRoot?: string;
   }
 ): Promise<StitchMcpSyncResponse> {
   await assertScopedProject(db, params.organizationId, params.projectId);
 
-  const cmd = params.mcpCommand?.command ?? process.env.UZINA_STITCH_MCP_CMD ?? "stitch-mcp";
-  const args = params.mcpCommand?.args ?? ["--stdio"];
+  if (
+    params.input.action === "generate_screen" ||
+    params.input.action === "generate_variants"
+  ) {
+    const prompt =
+      params.input.prompt ??
+      params.input.title ??
+      "Tela principal responsiva seguindo .uzina/DESIGN.md";
+    const variantsCount =
+      params.input.action === "generate_variants"
+        ? Math.max(2, params.input.variantsCount ?? 2)
+        : (params.input.variantsCount ?? 1);
+    return generateStitchScreensScoped(db, {
+      organizationId: params.organizationId,
+      projectId: params.projectId,
+      masterKey: params.masterKey,
+      input: {
+        prompt,
+        ...(params.input.title ? { title: params.input.title } : {}),
+        device: params.input.device ?? "DESKTOP",
+        model: params.input.model ?? "GEMINI_3_FLASH",
+        variantsCount,
+        ...(params.input.deliverableId !== undefined
+          ? { deliverableId: params.input.deliverableId }
+          : {}),
+      },
+      clientFactory: params.clientFactory,
+      llmFallback: params.llmFallback,
+      extractTokens: extractW3CDesignTokens,
+      dataDir: params.dataDir,
+    });
+  }
 
-  const rpcResult = await runStitchMcpStdio({
-    command: cmd,
-    args,
-    cwd: process.cwd(),
-  });
+  if (params.input.action === "edit_screen") {
+    return editStitchScreenScoped(db, {
+      organizationId: params.organizationId,
+      projectId: params.projectId,
+      masterKey: params.masterKey,
+      input: {
+        screenId: params.input.screenId ?? "default-screen",
+        ...(params.input.prototypeId
+          ? { prototypeId: params.input.prototypeId }
+          : {}),
+        feedback:
+          params.input.feedback ??
+          params.input.prompt ??
+          "Refinar hierarquia visual e contraste.",
+        device: params.input.device ?? "DESKTOP",
+        model: params.input.model ?? "GEMINI_3_FLASH",
+      },
+      clientFactory: params.clientFactory,
+      llmFallback: params.llmFallback,
+      extractTokens: extractW3CDesignTokens,
+      dataDir: params.dataDir,
+    });
+  }
 
-  if (!rpcResult.ok) {
+  if (params.input.action === "sync_design_system") {
+    const syncRes = await syncStitchDesignSystemScoped(db, {
+      organizationId: params.organizationId,
+      projectId: params.projectId,
+      masterKey: params.masterKey,
+      input: {
+        ...(params.input.sourceUrl
+          ? { sourceUrl: params.input.sourceUrl }
+          : {}),
+        syncToDesignMd: params.input.syncToDesignMd ?? true,
+      },
+      clientFactory: params.clientFactory,
+      workspaceRoot: params.workspaceRoot,
+    });
+    return StitchMcpSyncResponseSchema.parse({
+      status: syncRes.status,
+      detail: syncRes.detail,
+      screens: [],
+      importedPrototype: null,
+    });
+  }
+
+  const remoteRes = params.mcpCommand
+    ? await runLegacyStitchMcpStdio({
+        command: params.mcpCommand.command,
+        args: params.mcpCommand.args,
+        cwd: process.cwd(),
+      }).then((res) =>
+        res.ok
+          ? {
+              status: "ok" as const,
+              detail: `${res.screens.length} tela(s) sincronizada(s) via Stitch MCP.`,
+              screens: res.screens,
+            }
+          : {
+              status: "unavailable" as const,
+              detail: res.detail,
+              screens: [],
+            }
+      )
+    : await listStitchRemoteScreensScoped(db, {
+        organizationId: params.organizationId,
+        projectId: params.projectId,
+        masterKey: params.masterKey,
+        clientFactory: params.clientFactory,
+      });
+
+  if (remoteRes.status !== "ok") {
     return StitchMcpSyncResponseSchema.parse({
       status: "unavailable",
-      detail: rpcResult.detail,
+      detail: remoteRes.detail,
       screens: [],
       importedPrototype: null,
     });
   }
 
   let importedPrototype: DesignPrototype | null = null;
-  if (params.input.action === "import_screen" && rpcResult.screens.length > 0) {
+  if (params.input.action === "import_screen" && remoteRes.screens.length > 0) {
     const selected =
-      rpcResult.screens.find((s) => s.id === params.input.screenId) ??
-      rpcResult.screens[0]!;
+      remoteRes.screens.find((s) => s.id === params.input.screenId) ??
+      remoteRes.screens[0]!;
     importedPrototype = await createOrImportPrototypeScoped(db, {
       organizationId: params.organizationId,
       projectId: params.projectId,
@@ -473,8 +657,8 @@ export async function syncStitchMcpScreensScoped(
 
   return StitchMcpSyncResponseSchema.parse({
     status: "ok",
-    detail: `${rpcResult.screens.length} tela(s) sincronizada(s) via Stitch MCP.`,
-    screens: rpcResult.screens,
+    detail: remoteRes.detail,
+    screens: remoteRes.screens,
     importedPrototype,
   });
 }
