@@ -285,3 +285,11 @@ export class BackgroundTasksRegistry {
 }
 
 export { inArray };
+
+export function createUzinaBackgroundTasksConfig() {
+  return {
+    enabled: true,
+    backpressure: "queue" as const,
+    notifyAgentOnFinish: true,
+  };
+}

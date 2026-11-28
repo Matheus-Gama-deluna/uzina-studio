@@ -3,8 +3,13 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Agent, type ToolsInput } from "@mastra/core/agent";
+import { createDurableAgent } from "@mastra/core/agent/durable";
 import type { MastraModelConfig } from "@mastra/core/llm";
 import { RequestContext } from "@mastra/core/request-context";
+import {
+  UzinaDockerSandbox,
+  getOrCreateCachedUzinaDockerSandbox,
+} from "./docker-workspace-sandbox.js";
 import { createTool } from "@mastra/core/tools";
 import {
   LocalFilesystem,
@@ -879,6 +884,22 @@ export class OpenCodeExecutorAdapter implements CodingExecutorAdapter {
   }
 }
 
+/**
+ * Gotcha #8: erro dentro de stopWhen rejeita fullStream sem emitir finish/error.
+ * Encapsula qualquer predicado stopWhen em try/catch defensivo.
+ */
+export function createSafeStopWhen<TInput>(
+  predicate: (ctx: TInput) => boolean
+): (ctx: TInput) => boolean {
+  return (ctx: TInput) => {
+    try {
+      return Boolean(predicate(ctx));
+    } catch {
+      return false;
+    }
+  };
+}
+
 export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
   readonly mode: CodingExecutorMode = "mastra_coding_agent";
 
@@ -886,6 +907,8 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
     private readonly deps: {
       masterKey?: Buffer;
       fallbackOpenCodeAdapter?: OpenCodeExecutorAdapter;
+      useUzinaDockerSandbox?: boolean;
+      durableBuilderEnabled?: boolean;
     }
   ) {}
 
@@ -894,6 +917,7 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
   ): Promise<RunSessionOutput<TSchema>> {
     if (
       options.workspaceKind === "docker" &&
+      !this.deps.useUzinaDockerSandbox &&
       this.deps.fallbackOpenCodeAdapter
     ) {
       return this.deps.fallbackOpenCodeAdapter.runSession(options);
@@ -1202,9 +1226,23 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
       });
     };
 
+    const dockerSandbox =
+      options.workspaceKind === "docker" && this.deps.useUzinaDockerSandbox
+        ? getOrCreateCachedUzinaDockerSandbox(
+            options.deliverableId ?? workspaceRoot,
+            () =>
+              new UzinaDockerSandbox({
+                id: `uzina-docker-${options.deliverableId ?? options.role}`,
+                workspacePath: workspaceRoot,
+                sandboxCacheKey: options.deliverableId ?? workspaceRoot,
+              })
+          )
+        : undefined;
+
     const workspace = new Workspace({
       id: `uzina-ws-${options.role}`,
       filesystem: fsProvider,
+      ...(dockerSandbox ? { sandbox: dockerSandbox } : {}),
       tools: {
         hooks: {
           beforeToolCall: beforeToolHook,
@@ -1321,7 +1359,7 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
               runSubprocess: options.scopedSubprocessRunner,
             });
 
-      const agent = new Agent({
+      const baseAgent = new Agent({
         id: `uzina_workspace_executor_${options.role}`,
         name: `Uzina Workspace ${options.role}`,
         instructions: systemInstructions,
@@ -1341,6 +1379,10 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
         errorProcessors: createUzinaErrorProcessors(),
       });
 
+      const durableEnabled =
+        this.deps.durableBuilderEnabled ||
+        process.env.UZINA_DURABLE_BUILDER === "true";
+
       const rc = new RequestContext();
       rc.set("workspaceRoot", workspaceRoot);
 
@@ -1349,6 +1391,7 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
         requestContext: rc,
         maxSteps: options.maxSteps ?? 12,
         abortSignal: internalAbort.signal,
+        eagerToolExecution: true,
         prepareStep: () => {
           const strike = stuckDetector.getStrikeStatus();
           if (strike.requiresRootCauseHypothesis && strike.directiveMessage) {
@@ -1365,26 +1408,37 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
         },
       };
 
-      let genResult: Awaited<ReturnType<typeof agent.generate>>;
-      if (options.outputSchema) {
-        try {
-          genResult = await agent.generate(promptInput, {
+      const runGenerate = async (withStructuredOutput: boolean) => {
+        if (withStructuredOutput && options.outputSchema) {
+          return baseAgent.generate(promptInput, {
             ...baseGenerateOptions,
             structuredOutput: {
               schema: options.outputSchema,
               jsonPromptInjection: true,
             },
           });
+        }
+        if (durableEnabled) {
+          const durableAgent = createDurableAgent({ agent: baseAgent });
+          return durableAgent.generate(promptInput, baseGenerateOptions);
+        }
+        return baseAgent.generate(promptInput, baseGenerateOptions);
+      };
+
+      let genResult: Awaited<ReturnType<typeof baseAgent.generate>>;
+      if (options.outputSchema) {
+        try {
+          genResult = await runGenerate(true);
         } catch (structuredErr) {
           const errId = (structuredErr as { id?: string } | null)?.id;
           if (errId === "STRUCTURED_OUTPUT_SCHEMA_VALIDATION_FAILED") {
-            genResult = await agent.generate(promptInput, baseGenerateOptions);
+            genResult = await runGenerate(false);
           } else {
             throw structuredErr;
           }
         }
       } else {
-        genResult = await agent.generate(promptInput, baseGenerateOptions);
+        genResult = await runGenerate(false);
       }
 
       let structuredOutput: unknown =

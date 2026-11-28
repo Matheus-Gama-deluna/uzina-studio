@@ -3,7 +3,12 @@ import path from "node:path";
 import type { MastraDBMessage, ToolsInput } from "@mastra/core/agent";
 import {
   AgentsMDInjector,
+  BatchPartsProcessor,
+  PIIDetector,
   PromptInjectionDetector,
+  ResponseCache,
+  SystemPromptScrubber,
+  TokenCostControl,
   TokenLimiterProcessor,
   ToolSearchProcessor,
   UnicodeNormalizer,
@@ -12,6 +17,7 @@ import {
   type ErrorProcessorOrWorkflow,
   type InputProcessor,
   type InputProcessorOrWorkflow,
+  type OutputProcessor,
   type OutputProcessorOrWorkflow,
   type ProcessInputArgs,
   type ProcessInputStepArgs,
@@ -834,6 +840,171 @@ function toToolSearchMap(tools: ToolsInput): ToolSearchMap {
   return result;
 }
 
+export interface UzinaPiiDetectorOptions {
+  model?: MastraModelConfig;
+  strategy?: "block" | "warn" | "filter" | "redact";
+  redactionMethod?: "mask" | "placeholder" | "remove";
+}
+
+function transformMastraDbMessageText(
+  msg: MastraDBMessage,
+  transform: (text: string) => string
+): MastraDBMessage {
+  const content = msg.content;
+  if (!content) return msg;
+
+  const nextParts = Array.isArray(content.parts)
+    ? content.parts.map((part) => {
+        if (part.type === "text" && typeof part.text === "string") {
+          return { ...part, text: transform(part.text) };
+        }
+        return part;
+      })
+    : content.parts;
+
+  const nextContent =
+    typeof content.content === "string"
+      ? transform(content.content)
+      : content.content;
+
+  return {
+    ...msg,
+    content: {
+      ...content,
+      content: nextContent,
+      parts: nextParts,
+    },
+  };
+}
+
+export function createUzinaPiiDetectorProcessor(
+  options: UzinaPiiDetectorOptions = {}
+): InputProcessor & OutputProcessor {
+  if (options.model) {
+    return new PIIDetector({
+      model: options.model,
+      strategy: options.strategy ?? "redact",
+      redactionMethod: options.redactionMethod ?? "placeholder",
+    });
+  }
+
+  const scrubText = (text: string): string =>
+    text
+      .replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, "[REDACTED_CPF]")
+      .replace(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/g, "[REDACTED_CNPJ]")
+      .replace(
+        /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+        "[REDACTED_EMAIL]"
+      );
+
+  return {
+    id: "uzina-pii-detector",
+    name: "Uzina Deterministic PII Detector",
+    async processInput({ messages, messageList }: ProcessInputArgs) {
+      if (messageList) {
+        for (const msg of messageList.get.all.db()) {
+          Object.assign(msg, transformMastraDbMessageText(msg, scrubText));
+        }
+        return messageList;
+      }
+      return messages.map((msg) => transformMastraDbMessageText(msg, scrubText));
+    },
+    async processOutputResult({
+      messages,
+      messageList,
+    }: ProcessOutputResultArgs) {
+      if (messageList) {
+        for (const msg of messageList.get.all.db()) {
+          Object.assign(msg, transformMastraDbMessageText(msg, scrubText));
+        }
+        return messageList;
+      }
+      return messages.map((msg) => transformMastraDbMessageText(msg, scrubText));
+    },
+  };
+}
+
+export function createUzinaSystemPromptScrubberProcessor(options?: {
+  model?: MastraModelConfig;
+  bufferSize?: number;
+}): OutputProcessor {
+  if (options?.model) {
+    return new SystemPromptScrubber({
+      model: options.model,
+      strategy: "redact",
+      redactionMethod: "placeholder",
+    });
+  }
+
+  const scrubPromptLeak = (text: string): string =>
+    text.replace(
+      /(?:<<\s*SYS\s*>>|<\|im_start\|>\s*system|\[SYSTEM_PROMPT_LEAK\])[\s\S]*?(?:<<\s*\/SYS\s*>>|<\|im_end\|>|$)/gi,
+      "[REDACTED_SYSTEM_PROMPT]"
+    );
+
+  return {
+    id: "uzina-system-prompt-scrubber",
+    name: "Uzina System Prompt Scrubber",
+    async processOutputResult({
+      messages,
+      messageList,
+    }: ProcessOutputResultArgs) {
+      if (messageList) {
+        for (const msg of messageList.get.all.db()) {
+          Object.assign(
+            msg,
+            transformMastraDbMessageText(msg, scrubPromptLeak)
+          );
+        }
+        return messageList;
+      }
+      return messages.map((msg) =>
+        transformMastraDbMessageText(msg, scrubPromptLeak)
+      );
+    },
+  };
+}
+
+export function createUzinaBatchPartsProcessor(options?: {
+  batchSize?: number;
+  maxWaitTime?: number;
+}): OutputProcessor {
+  return new BatchPartsProcessor({
+    batchSize: options?.batchSize ?? 200,
+    maxWaitTime: options?.maxWaitTime,
+    emitOnNonText: true,
+  });
+}
+
+export function createUzinaTokenCostControlProcessor(options: {
+  maxCostUsd: number;
+  scope?: "run" | "resource" | "thread" | "user" | "organization" | "session";
+  window?: "1h" | "6h" | "24h" | "7d" | "30d" | "365d";
+  hasObservabilityAggregateStorage: boolean;
+}): InputProcessor | null {
+  // Gotcha #6: TokenCostControl exige storage de observabilidade com getMetricAggregate
+  if (!options.hasObservabilityAggregateStorage) {
+    return null;
+  }
+  return new TokenCostControl({
+    maxCost: options.maxCostUsd,
+    scope: options.scope ?? "organization",
+    window: options.window ?? "24h",
+    strategy: "block",
+  });
+}
+
+export function createUzinaResponseCacheProcessor(options?: {
+  cache?: ConstructorParameters<typeof ResponseCache>[0]["cache"];
+}): ResponseCache | null {
+  if (!options?.cache) {
+    return null;
+  }
+  return new ResponseCache({
+    cache: options.cache,
+  });
+}
+
 export function createUzinaInputProcessors(params: {
   knownSecrets?: readonly string[] | (() => readonly string[]);
   toolsCatalog?: ToolsInput;
@@ -843,7 +1014,17 @@ export function createUzinaInputProcessors(params: {
   enableUnicodeNormalizer?: boolean;
   enableTransientToolCallFilter?: boolean;
   preserveRecentToolSteps?: number;
+  enablePiiDetector?: boolean;
+  piiModel?: MastraModelConfig;
+  tokenCostControl?: {
+    maxCostUsd: number;
+    scope?: "run" | "resource" | "thread" | "user" | "organization" | "session";
+    window?: "1h" | "6h" | "24h" | "7d" | "30d" | "365d";
+    hasObservabilityAggregateStorage: boolean;
+  };
+  enableResponseCache?: boolean;
 }): InputProcessorOrWorkflow[] {
+  // Preservar indices [0] e [1] para compatibilidade com slice26
   const processors: InputProcessorOrWorkflow[] = [
     createUzinaPromptInjectionGuardProcessor({
       untrustedCheckout: params.untrustedCheckout,
@@ -851,6 +1032,28 @@ export function createUzinaInputProcessors(params: {
     }),
     createSecretRedactionProcessor({ knownSecrets: params.knownSecrets }),
   ];
+
+  if (params.enablePiiDetector) {
+    processors.push(
+      createUzinaPiiDetectorProcessor({ model: params.piiModel })
+    );
+  }
+
+  if (params.tokenCostControl) {
+    const costProc = createUzinaTokenCostControlProcessor(
+      params.tokenCostControl
+    );
+    if (costProc) {
+      processors.push(costProc);
+    }
+  }
+
+  if (params.enableResponseCache) {
+    const cacheProc = createUzinaResponseCacheProcessor();
+    if (cacheProc) {
+      processors.push(cacheProc);
+    }
+  }
 
   if (params.enableUnicodeNormalizer ?? true) {
     processors.push(
@@ -917,12 +1120,26 @@ export function createUzinaOutputProcessors(params: {
   enableToolResultOffload?: boolean;
   workspaceRoot?: string;
   toolResultOffloadMaxBytes?: number;
+  enablePiiDetector?: boolean;
+  enableSystemPromptScrubber?: boolean;
+  enableBatchParts?: boolean;
+  batchPartsSize?: number;
+  scrubberModel?: MastraModelConfig;
 }): OutputProcessorOrWorkflow[] {
   return [
     createSecretRedactionProcessor({
       knownSecrets: params.knownSecrets,
       onTailFlushed: params.onTailFlushed,
     }),
+    ...(params.enablePiiDetector
+      ? [createUzinaPiiDetectorProcessor({ model: params.scrubberModel })]
+      : []),
+    ...(params.enableSystemPromptScrubber
+      ? [createUzinaSystemPromptScrubberProcessor({ model: params.scrubberModel })]
+      : []),
+    ...(params.enableBatchParts
+      ? [createUzinaBatchPartsProcessor({ batchSize: params.batchPartsSize ?? 200 })]
+      : []),
     ...(params.enableToolResultOffload
       ? [
           createUzinaToolResultOffloadProcessor({

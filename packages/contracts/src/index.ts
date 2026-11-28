@@ -25,3 +25,4 @@ export * from "./voice.js";
 export * from "./notifications.js";
 export * from "./executive.js";
 export * from "./mcp-config.js";
+export * from "./factory-signals.js";

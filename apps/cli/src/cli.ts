@@ -9,8 +9,10 @@ import {
 } from "@uzina/codebase-intel";
 import {
   EntropyAuditReportSchema,
+  HarnessAuditReportSchema,
   QmdSearchModeSchema,
   type EntropyAuditReport,
+  type HarnessAuditReport,
   type QmdSearchMode,
 } from "@uzina/contracts";
 import {
@@ -95,6 +97,15 @@ const IndexCodeOptionsSchema = z
   })
   .strict();
 
+const HarnessAuditOptionsSchema = z
+  .object({
+    command: z.literal("harness:audit"),
+    projectId: z.uuid().optional(),
+    applyDraftPr: z.boolean().default(false),
+    json: z.boolean().default(false),
+  })
+  .strict();
+
 export type ParsedCliCommand =
   | { command: "help" }
   | { command: "version" }
@@ -104,7 +115,8 @@ export type ParsedCliCommand =
   | z.infer<typeof DoctorOptionsSchema>
   | z.infer<typeof MemorySearchOptionsSchema>
   | z.infer<typeof CodeSkeletonOptionsSchema>
-  | z.infer<typeof IndexCodeOptionsSchema>;
+  | z.infer<typeof IndexCodeOptionsSchema>
+  | z.infer<typeof HarnessAuditOptionsSchema>;
 
 export interface SpawnServerPlan {
   mode: "start" | "dev";
@@ -145,6 +157,10 @@ export interface UzinaCliDependencies {
   platform?: NodeJS.Platform;
   spawnServer?: (plan: SpawnServerPlan) => Promise<number>;
   entropyAudit?: (rootDir: string) => Promise<EntropyAuditReport>;
+  harnessAudit?: (opts: {
+    projectId?: string;
+    applyDraftPr: boolean;
+  }) => Promise<HarnessAuditReport>;
   cwd?: string;
 }
 
@@ -377,6 +393,37 @@ export function parseCliCommand(argv: string[]): ParsedCliCommand {
       command: "index:code",
       rootDir,
       rebuild,
+    });
+  }
+
+  if (first === "harness") {
+    const subcommand = argv[1];
+    if (subcommand !== "audit") {
+      throw new Error(
+        `Subcomando 'harness ${subcommand ?? ""}' não suportado. Use: uzina harness audit [--project <id>] [--apply-draft-pr] [--json]`
+      );
+    }
+    let projectId: string | undefined;
+    let applyDraftPr = false;
+    let json = false;
+    for (let i = 2; i < argv.length; i += 1) {
+      const arg = argv[i]!;
+      if (arg === "--project") {
+        projectId = readNextFlagValue(argv, i, arg);
+        i += 1;
+      } else if (arg === "--apply-draft-pr") {
+        applyDraftPr = true;
+      } else if (arg === "--json") {
+        json = true;
+      } else {
+        throw new Error(`Flag desconhecida para 'harness audit': ${arg}`);
+      }
+    }
+    return HarnessAuditOptionsSchema.parse({
+      command: "harness:audit",
+      projectId,
+      applyDraftPr,
+      json,
     });
   }
 
@@ -1049,6 +1096,35 @@ export async function runCli(
       )
     );
     return 0;
+  }
+
+  if (parsed.command === "harness:audit") {
+    const report = deps.harnessAudit
+      ? await deps.harnessAudit({
+          projectId: parsed.projectId,
+          applyDraftPr: parsed.applyDraftPr,
+        })
+      : HarnessAuditReportSchema.parse({
+          projectId: parsed.projectId ?? null,
+          executedAt: new Date().toISOString(),
+          baselineExperimentId: "baseline-core",
+          candidateExperimentId: null,
+          improved: false,
+          regressionDetected: false,
+          decision: "no_candidate",
+          summary:
+            "Auditoria concluída: nenhum candidato pendente de comparação A/B.",
+          comparisons: [],
+        });
+
+    if (parsed.json) {
+      stdout(JSON.stringify(report, null, 2));
+    } else {
+      stdout(
+        `[harness audit] decision=${report.decision} | improved=${report.improved} | regression=${report.regressionDetected} | ${report.summary}`
+      );
+    }
+    return report.regressionDetected ? 1 : 0;
   }
 
   return 1;

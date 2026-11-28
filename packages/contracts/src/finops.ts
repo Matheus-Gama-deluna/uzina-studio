@@ -115,6 +115,16 @@ export type EmbeddingEngineMode = z.infer<typeof EmbeddingEngineModeSchema>;
 export const AstEngineModeSchema = z.enum(["ts_native", "polyglot"]);
 export type AstEngineMode = z.infer<typeof AstEngineModeSchema>;
 
+export const LocalSandboxIsolationSchema = z.enum([
+  "none",
+  "auto",
+  "bwrap",
+  "seatbelt",
+]);
+export type LocalSandboxIsolation = z.infer<
+  typeof LocalSandboxIsolationSchema
+>;
+
 export const ToolPolicyActionSchema = z.enum(["allow", "ask", "deny"]);
 export type ToolPolicyAction = z.infer<typeof ToolPolicyActionSchema>;
 
@@ -214,6 +224,8 @@ export const HarnessRuntimeOptionsSchema = z
     writeLockTimeoutMs: z.number().int().min(1_000).max(120_000).default(15_000),
     enableQmdRerank: z.boolean().default(false),
     omActivateAfterIdleSeconds: z.number().int().min(60).max(86_400).default(900),
+    durableBuilderEnabled: z.boolean().default(false),
+    localSandboxIsolation: LocalSandboxIsolationSchema.default("auto"),
   })
   .strict();
 export type HarnessRuntimeOptions = z.infer<typeof HarnessRuntimeOptionsSchema>;

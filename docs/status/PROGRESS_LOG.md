@@ -4,6 +4,16 @@ Registro cronológico curto de cada fase ou slice concluído, decisões tomadas 
 
 ---
 
+## 2026-11-28 — Wave 3 Consolidada: Slices 46, 47 e 48 (`feat/wave-3-slices-46-47-48-observability-proxy-supervisor`)
+
+* **Entregue:**
+  * **Slice 46 (Observability, CompositeStore & Trace-Driven Evals):** `MastraCompositeStore` opt-in (`MASTRA_TELEMETRY_DATABASE_URL`), `createUzinaObservabilityConfig` (`MastraStorageExporter` + `retainStorageExporterOnPlatform: true` + `SensitiveDataFilter`), `recordDecisionObservabilityFeedback`, `PIIDetector`/`SystemPromptScrubber`/`BatchPartsProcessor`/`TokenCostControl`/`ResponseCache` em `processors.ts` (preservando `[0..1]`), `captureFailureTraceToDatasetScoped`, `createUzinaTrajectoryScorer`, `runDurableDatasetExperiment` e `compareUzinaExperiments`, além de `GET /api/finops/traces/summary` e painel em `/app/finops`.
+  * **Slice 47 (Zero-Trust Credential Proxy, Docker Sandbox & Durable/TimeTravel):** `EgressCredentialProxy` em `127.0.0.1:0` com `timingSafeEqual` e anti-SSRF integrado ao `SdkOpenCodeTransport`, `UzinaDockerSandbox` + cache por `deliverableId` limpo no `stage_finalize` + `createUzinaDockerRepoTemplate` (BuildKit secrets sem `ARG`/`ENV`), `createDurableAgent` opt-in, `createSafeStopWhen`, `run.timeTravel()` com tratamento `WORKFLOW_TIME_TRAVEL_ALREADY_CLAIMED` (`409`) e `recoverActiveRunsOnBoot()`.
+  * **Slice 48 (Supervisor, Prompt Blocks, Factory Signals, Schedules & Harness Audit):** `createUzinaAgencySupervisor` com `enableResultReferences` e trava `assertNotSelfApproval`, `UzinaPromptBlocksManager` (`@mastra/editor@0.17.2` Apache-2.0 sem `/ee`), `WebhookSignalProvider`/`TaskSignalProvider` + `evaluateTriageRules` + `POST /api/webhooks/factory` (HMAC-SHA256 + anti-replay), `registerUzinaMaintenanceSchedules`, `backgroundTasks` nativo e `runUzinaHarnessAudit` + CLI `uzina harness audit`.
+* **Próximo passo:** Recomendar `/compact` e executar a **Wave 4 Consolidada (Slices 49 + 50)** (`@mastra/acp`, `AgentController.channels`, Voz STS Realtime, Multi-Repo Worktrees, Speculative Branching e A2A v1.0).
+
+---
+
 ## 2026-11-21 — Fase 0: Bootstrap, Governança e Dossiê do Slice 0
 
 * **Identidade travada:** Produto **Uzina Studio**, namespace `@uzina/*`, CLI `uzina`, pasta `.uzina/`, variável `UZINA_DATA_DIR` (ADR-001).

@@ -78,3 +78,71 @@ export const AgentEffectivenessMetricsSchema = z
 export type AgentEffectivenessMetrics = z.infer<
   typeof AgentEffectivenessMetricsSchema
 >;
+
+export const TraceFeedbackRatingSchema = z.enum([
+  "approved",
+  "changes_requested",
+  "rejected",
+]);
+export type TraceFeedbackRating = z.infer<typeof TraceFeedbackRatingSchema>;
+
+export const TraceSummaryItemSchema = z
+  .object({
+    traceId: z.string().trim().min(1).max(160),
+    deliverableId: z.uuid().nullable(),
+    stage: z.string().trim().min(1).max(120),
+    actorRole: z.string().trim().min(1).max(80),
+    status: z.string().trim().min(1).max(60),
+    latencyMs: z.number().int().nonnegative(),
+    totalTokens: z.number().int().nonnegative(),
+    estimatedCostUsd: z.number().nonnegative(),
+    feedbackScore: z.number().min(0).max(1).nullable(),
+    createdAt: z.iso.datetime(),
+  })
+  .strict();
+export type TraceSummaryItem = z.infer<typeof TraceSummaryItemSchema>;
+
+export const DatasetRegressionReportSchema = z
+  .object({
+    datasetName: z.string().trim().min(1).max(160),
+    experimentId: z.string().trim().min(1).max(160),
+    durable: z.boolean().default(true),
+    passed: z.boolean(),
+    totalItems: z.number().int().nonnegative(),
+    passedItems: z.number().int().nonnegative(),
+    failedItems: z.number().int().nonnegative(),
+    meanScore: z.number().min(0).max(1),
+    regressions: z.array(z.string().trim().min(1).max(300)).default([]),
+    executedAt: z.iso.datetime(),
+  })
+  .strict();
+export type DatasetRegressionReport = z.infer<
+  typeof DatasetRegressionReportSchema
+>;
+
+export const ExperimentComparisonSummarySchema = z
+  .object({
+    baselineId: z.string().trim().min(1).max(160),
+    candidateId: z.string().trim().min(1).max(160),
+    improved: z.boolean(),
+    regressionDetected: z.boolean(),
+    meanDelta: z.number(),
+    scorerDeltas: z.record(z.string(), z.number()).default({}),
+  })
+  .strict();
+export type ExperimentComparisonSummary = z.infer<
+  typeof ExperimentComparisonSummarySchema
+>;
+
+export const TraceSummaryResponseSchema = z
+  .object({
+    organizationId: z.uuid(),
+    projectId: z.uuid().nullable(),
+    totalTraces: z.number().int().nonnegative(),
+    feedbackCount: z.number().int().nonnegative(),
+    averageFeedbackScore: z.number().min(0).max(1).nullable(),
+    recentTraces: z.array(TraceSummaryItemSchema),
+    experiments: z.array(DatasetRegressionReportSchema).default([]),
+  })
+  .strict();
+export type TraceSummaryResponse = z.infer<typeof TraceSummaryResponseSchema>;

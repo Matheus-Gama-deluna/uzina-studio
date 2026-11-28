@@ -263,3 +263,13 @@
   - [x] `mcp-gateway.ts` (CRUD AES-256-GCM anti-SSRF, `MCPClient`, `MCPServer` read-only Apache 2.0 puro sem `fga`), `controller.ts` (`toolCategoryResolver`, `AgentBrowser`, `respondToSessionToolApprovalScoped`), `workspace-adapter.ts` + `service.ts` (HITL `tool_call_approval`)
   - [x] `stitch-client.ts` (`@google/stitch-sdk`, fallback LLM resiliente, sanitização XSS reforçada, PNG fora de `public/`), 4 tools `ux_designer`, skill `stitch-prototyping-loop/SKILL.md`, `runAgentBrowserVisualEvidence` + `two-stage-verifier.ts`
   - [x] `withSseHeartbeat` (`@mastra/ai-sdk`), rotas `/api/mcp`, `/api/projects/[id]/mcp`, `/api/prototypes/[id]/image`, UI Estúdio/Provedores e `uzina doctor` probe Stitch CLI
+
+---
+
+## Plano Mestre Evolução v3 — Wave 3: Slices 46 + 47 + 48 (`feat/wave-3-slices-46-47-48-observability-proxy-supervisor`)
+> Dossiê Consolidado: `docs/slices/wave-3-slices-46-47-48-observability-proxy-supervisor.md`
+
+- [x] **Slices 46 + 47 + 48 (Wave 3) — Observabilidade, Credential Proxy, Sandbox, Supervisor & Harness Audit**
+  - [x] **Slice 46:** `MastraCompositeStore`, `@mastra/observability` (`MastraStorageExporter` + `retainStorageExporterOnPlatform: true` + `SensitiveDataFilter` + `addFeedback`), `PIIDetector`/`SystemPromptScrubber`/`BatchPartsProcessor`/`TokenCostControl`/`ResponseCache`, `captureFailureTraceToDatasetScoped`, `createUzinaTrajectoryScorer` + `compareUzinaExperiments`, `GET /api/finops/traces/summary` e card em `/app/finops`
+  - [x] **Slice 47:** `EgressCredentialProxy` (`127.0.0.1:0` + `timingSafeEqual` + anti-SSRF), `UzinaDockerSandbox` + cache por `deliverableId` + `createUzinaDockerRepoTemplate` (BuildKit secrets), `createDurableAgent` opt-in, `createSafeStopWhen`, `run.timeTravel()` (`WORKFLOW_TIME_TRAVEL_ALREADY_CLAIMED` -> `409`) e `recoverActiveRunsOnBoot()`
+  - [x] **Slice 48:** `createUzinaAgencySupervisor` + `assertNotSelfApproval`, `UzinaPromptBlocksManager` (`@mastra/editor@0.17.2` Apache-2.0 sem `/ee`), `WebhookSignalProvider` + `evaluateTriageRules` + `POST /api/webhooks/factory` (HMAC + anti-replay), `registerUzinaMaintenanceSchedules`, `backgroundTasks` e `uzina harness audit` (`slice47-credential-proxy` 11/11, `wave3-slices-46-47-48` 13/13, `wave3-finops-webhooks` 3/3)

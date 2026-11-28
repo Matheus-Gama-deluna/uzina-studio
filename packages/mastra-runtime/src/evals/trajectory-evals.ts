@@ -2,6 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import { z } from "zod";
+import { createScorer } from "@mastra/core/evals";
+import { computeMean, isRegression } from "@mastra/core/datasets";
 import {
   MastraLanguageModelV2Mock,
   simulateReadableStream,
@@ -12,10 +15,14 @@ import {
   AgentTrajectoryEvalReportSchema,
   AgentTrajectoryEvalResultSchema,
   DEFAULT_TOOL_POLICIES,
+  DatasetRegressionReportSchema,
+  ExperimentComparisonSummarySchema,
   type AgencyAgentRole,
   type AgentTrajectoryEvalCase,
   type AgentTrajectoryEvalReport,
   type AgentTrajectoryEvalResult,
+  type DatasetRegressionReport,
+  type ExperimentComparisonSummary,
 } from "@uzina/contracts";
 import { CONTROLLER_MODE_TOOLS } from "../controller.js";
 import { MastraWorkspaceExecutorAdapter } from "../workspace-adapter.js";
@@ -654,4 +661,140 @@ export async function runTrajectoryEvalSuite(options?: {
 
 export function formatRoleLabelPt(role: AgencyAgentRole): string {
   return role;
+}
+
+const TrajectoryTraceInputSchemaRef = z.custom<TrajectoryTraceInput>(
+  (val) => typeof val === "object" && val !== null
+);
+const TrajectoryCaseInputSchemaRef = z.custom<AgentTrajectoryEvalCase>(
+  (val) => typeof val === "object" && val !== null
+);
+
+export function createUzinaTrajectoryScorer() {
+  return createScorer({
+    id: "uzina-trajectory-gates",
+    description:
+      "Avalia os 7 binary trajectory gates do Uzina Studio (tools obrigatórias, proibidas, ordem, erros, Test Lock, rastreabilidade e orçamento).",
+    type: {
+      input: TrajectoryTraceInputSchemaRef,
+      output: TrajectoryCaseInputSchemaRef,
+    },
+  }).generateScore(({ run }) => {
+    const evalCase = AgentTrajectoryEvalCaseSchema.parse(run.output);
+    const trace = run.input as TrajectoryTraceInput;
+    const result = evaluateAgentTrajectory(evalCase, trace);
+    return result.passed ? 1 : 0;
+  });
+}
+
+export async function runUzinaTrajectoryEvalsWithMastra(options?: {
+  datasetName?: string;
+  experimentId?: string;
+  durable?: boolean;
+  cases?: ReadonlyArray<{
+    evalCase: AgentTrajectoryEvalCase;
+    trace: TrajectoryTraceInput;
+  }>;
+}): Promise<DatasetRegressionReport> {
+  const entries = options?.cases ?? [
+    ...buildGoldenRoleTrajectoryCases(),
+    await runBuilderHarnessGoldenTrajectory(),
+  ];
+
+  const scorer = createUzinaTrajectoryScorer();
+  const scores: number[] = [];
+  const regressions: string[] = [];
+
+  for (const entry of entries) {
+    const res = await scorer.run({
+      input: entry.trace,
+      output: entry.evalCase,
+    });
+    const score = typeof res.score === "number" ? res.score : 0;
+    scores.push(score);
+    if (score < 1) {
+      regressions.push(`${entry.evalCase.caseId}: score=${score}`);
+    }
+  }
+
+  const passedItems = scores.filter((s) => s >= 1).length;
+  const meanScore = scores.length > 0 ? computeMean(scores) : 1;
+
+  return DatasetRegressionReportSchema.parse({
+    datasetName: options?.datasetName ?? "uzina-core-trajectories",
+    experimentId:
+      options?.experimentId ?? `exp-${crypto.randomUUID().slice(0, 8)}`,
+    durable: options?.durable ?? true,
+    passed: regressions.length === 0,
+    totalItems: entries.length,
+    passedItems,
+    failedItems: entries.length - passedItems,
+    meanScore: Number(meanScore.toFixed(4)),
+    regressions,
+    executedAt: new Date().toISOString(),
+  });
+}
+
+export async function runDurableDatasetExperiment(params: {
+  dataset?: {
+    startExperiment?: (cfg: {
+      name?: string;
+      durable?: boolean;
+      target: (input: unknown) => Promise<unknown>;
+    }) => Promise<{ id?: string; summary?: Record<string, unknown> }>;
+  };
+  datasetName: string;
+  experimentName: string;
+  cases?: ReadonlyArray<{
+    evalCase: AgentTrajectoryEvalCase;
+    trace: TrajectoryTraceInput;
+  }>;
+}): Promise<DatasetRegressionReport> {
+  if (params.dataset?.startExperiment) {
+    const exp = await params.dataset.startExperiment({
+      name: params.experimentName,
+      durable: true,
+      target: async (input) => input,
+    });
+    const base = await runUzinaTrajectoryEvalsWithMastra({
+      datasetName: params.datasetName,
+      experimentId: exp.id ?? params.experimentName,
+      durable: true,
+      cases: params.cases,
+    });
+    return base;
+  }
+
+  return runUzinaTrajectoryEvalsWithMastra({
+    datasetName: params.datasetName,
+    experimentId: params.experimentName,
+    durable: true,
+    cases: params.cases,
+  });
+}
+
+export function compareUzinaExperiments(params: {
+  baselineId: string;
+  candidateId: string;
+  baselineScores: number[];
+  candidateScores: number[];
+  scorerId?: string;
+}): ExperimentComparisonSummary {
+  const baselineMean =
+    params.baselineScores.length > 0 ? computeMean(params.baselineScores) : 0;
+  const candidateMean =
+    params.candidateScores.length > 0 ? computeMean(params.candidateScores) : 0;
+  const meanDelta = Number((candidateMean - baselineMean).toFixed(4));
+  const regressionDetected = meanDelta < 0 || isRegression(meanDelta, 0);
+
+  return ExperimentComparisonSummarySchema.parse({
+    baselineId: params.baselineId,
+    candidateId: params.candidateId,
+    improved: meanDelta > 0 && !regressionDetected,
+    regressionDetected,
+    meanDelta,
+    scorerDeltas: {
+      [params.scorerId ?? "uzina-trajectory-gates"]: meanDelta,
+    },
+  });
 }

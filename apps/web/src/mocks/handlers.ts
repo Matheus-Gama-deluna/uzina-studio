@@ -1216,6 +1216,18 @@ export const handlers = [
     );
   }),
 
+  http.get("*/api/finops/traces/summary", () => {
+    return HttpResponse.json({
+      organizationId: "11111111-1111-4111-8111-111111111111",
+      projectId: null,
+      totalTraces: 0,
+      feedbackCount: 0,
+      averageFeedbackScore: null,
+      recentTraces: [],
+      experiments: [],
+    });
+  }),
+
   http.get("*/api/skills/catalog", () => {
     return HttpResponse.json(mockSkillsCatalog);
   }),

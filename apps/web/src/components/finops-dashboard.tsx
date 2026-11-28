@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   FinopsSummarySchema,
+  TraceSummaryResponseSchema,
   type TokenSavingsTechnique,
 } from "@uzina/contracts";
 import {
@@ -45,6 +46,17 @@ export function FinopsDashboard() {
         throw new Error("Falha ao carregar métricas FinOps.");
       }
       return FinopsSummarySchema.parse(await res.json());
+    },
+  });
+
+  const tracesQuery = useQuery({
+    queryKey: ["finops-traces-summary"],
+    queryFn: async () => {
+      const res = await fetch("/api/finops/traces/summary");
+      if (!res.ok) {
+        throw new Error("Falha ao carregar traces de observabilidade.");
+      }
+      return TraceSummaryResponseSchema.parse(await res.json());
     },
   });
 
@@ -118,6 +130,7 @@ export function FinopsDashboard() {
             data-testid="finops-refresh-btn"
             onClick={() => {
               void queryClient.invalidateQueries({ queryKey: ["finops-summary"] });
+              void queryClient.invalidateQueries({ queryKey: ["finops-traces-summary"] });
               void queryClient.invalidateQueries({ queryKey: ["finops-effectiveness"] });
               void queryClient.invalidateQueries({ queryKey: ["engine-config"] });
             }}
@@ -433,6 +446,70 @@ export function FinopsDashboard() {
       </section>
 
       <AgentEffectivenessPanel />
+
+      <section
+        data-testid="finops-traces-summary-section"
+        className="uzina-card space-y-3 rounded-xl border border-border-subtle bg-surface p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-fg-primary">
+              Observabilidade, Feedback &amp; Experimentos
+            </h2>
+            <p className="text-xs text-fg-secondary">
+              Traces recentes, pontuação HITL e baseline de regressão de trajetórias.
+            </p>
+          </div>
+          <span className="font-mono text-xs text-fg-secondary tabular-nums">
+            {tracesQuery.data
+              ? `${tracesQuery.data.totalTraces} traces · ${tracesQuery.data.feedbackCount} feedbacks`
+              : "Carregando..."}
+          </span>
+        </div>
+
+        {tracesQuery.isLoading ? (
+          <p className="text-xs text-fg-muted">Carregando telemetria de traces...</p>
+        ) : tracesQuery.isError ? (
+          <p className="rounded-lg border border-border-subtle bg-inset px-3 py-2 text-xs text-status-danger">
+            Não foi possível carregar o resumo de traces.
+          </p>
+        ) : (tracesQuery.data?.recentTraces.length ?? 0) === 0 ? (
+          <p className="rounded-lg border border-dashed border-border-default bg-inset px-4 py-5 text-center text-xs text-fg-secondary">
+            Nenhum trace registrado ainda para esta organização.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-border-subtle text-fg-muted">
+                  <th className="py-2 pr-3 font-medium">Trace</th>
+                  <th className="py-2 pr-3 font-medium">Etapa / Papel</th>
+                  <th className="py-2 pr-3 font-medium">Tokens</th>
+                  <th className="py-2 text-right font-medium">Feedback</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle font-mono tabular-nums">
+                {tracesQuery.data?.recentTraces.slice(0, 6).map((tr) => (
+                  <tr key={tr.traceId}>
+                    <td className="py-2 pr-3 text-fg-secondary">
+                      {tr.traceId.slice(0, 14)}
+                    </td>
+                    <td className="py-2 pr-3 text-fg-primary">
+                      {tr.stage} · {tr.actorRole}
+                    </td>
+                    <td className="py-2 pr-3 text-fg-secondary">
+                      {tr.totalTokens.toLocaleString("pt-BR")}
+                    </td>
+                    <td className="py-2 text-right text-fg-primary">
+                      {tr.feedbackScore !== null ? tr.feedbackScore.toFixed(1) : "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       <SkillsCatalogPanel />
 

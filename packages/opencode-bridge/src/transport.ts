@@ -1,3 +1,7 @@
+import {
+  EgressCredentialProxy,
+  assertAllowedProxyUpstreamUrl,
+} from "./credential-proxy.js";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -115,6 +119,7 @@ const SdkOpenCodeTransportOptionsSchema = z
     serverHeaders: z.record(z.string(), z.string()).optional(),
     startupTimeoutMs: z.number().int().min(500).max(120_000).optional(),
     forwardApiKeyToRemoteServer: z.boolean().optional(),
+    useCredentialProxy: z.boolean().default(true),
   })
   .superRefine((val, ctx) => {
     if (val.serverMode === "remote" && !val.serverUrl) {
@@ -347,6 +352,7 @@ export class SdkOpenCodeTransport implements OpenCodeTransport {
   ): Promise<TransportSessionHandle> {
     let embeddedServer: { url: string; close(): void } | null = null;
     let xdgTempDir: string | null = null;
+    let credentialProxy: EgressCredentialProxy | null = null;
     let client: OpencodeClient;
 
     try {
@@ -369,7 +375,35 @@ export class SdkOpenCodeTransport implements OpenCodeTransport {
           path.join(os.tmpdir(), "uzina-opencode-xdg-")
         );
         const providerOptions: Record<string, string> = {};
-        if (input.providerBaseUrl) {
+        let effectiveApiKey = input.apiKey;
+
+        const DEFAULT_PROXY_UPSTREAMS: Record<string, string> = {
+          openai: "https://api.openai.com/v1",
+          anthropic: "https://api.anthropic.com",
+          google: "https://generativelanguage.googleapis.com",
+          openrouter: "https://openrouter.ai/api/v1",
+        };
+        const resolvedUpstream =
+          input.providerBaseUrl ??
+          DEFAULT_PROXY_UPSTREAMS[input.lockedTarget.providerID];
+
+        if (
+          this.options.useCredentialProxy &&
+          input.apiKey &&
+          resolvedUpstream &&
+          input.lockedTarget.providerID !== "ollama"
+        ) {
+          credentialProxy = new EgressCredentialProxy({
+            upstreamBaseUrl: resolvedUpstream,
+            providerType: input.lockedTarget.providerID,
+            apiKey: input.apiKey,
+          });
+          providerOptions.baseURL = await credentialProxy.start();
+          effectiveApiKey = credentialProxy.dummyToken;
+        } else if (input.providerBaseUrl) {
+          assertAllowedProxyUpstreamUrl(input.providerBaseUrl, {
+            providerType: input.lockedTarget.providerID,
+          });
           providerOptions.baseURL = input.providerBaseUrl;
         }
 
@@ -392,11 +426,11 @@ export class SdkOpenCodeTransport implements OpenCodeTransport {
           throwOnError: true,
         });
 
-        // Credencial e enviada por HTTP pós-boot apenas para XDG_DATA_HOME efêmero da sessão
-        if (input.apiKey) {
+        // Credencial (ou dummyToken do proxy) enviada por HTTP pós-boot apenas para XDG_DATA_HOME efêmero
+        if (effectiveApiKey) {
           await client.auth.set({
             providerID: input.lockedTarget.providerID,
-            auth: { type: "api", key: input.apiKey },
+            auth: { type: "api", key: effectiveApiKey },
           });
         }
       }
@@ -720,6 +754,7 @@ export class SdkOpenCodeTransport implements OpenCodeTransport {
             .catch(() => undefined);
         },
         async close(): Promise<void> {
+          await credentialProxy?.close();
           embeddedServer?.close();
           if (xdgTempDir && fs.existsSync(/*turbopackIgnore: true*/ xdgTempDir)) {
             fs.rmSync(/*turbopackIgnore: true*/ xdgTempDir, {
@@ -732,6 +767,7 @@ export class SdkOpenCodeTransport implements OpenCodeTransport {
         },
       };
     } catch (error) {
+      await credentialProxy?.close();
       embeddedServer?.close();
       if (xdgTempDir && fs.existsSync(/*turbopackIgnore: true*/ xdgTempDir)) {
         fs.rmSync(/*turbopackIgnore: true*/ xdgTempDir, {

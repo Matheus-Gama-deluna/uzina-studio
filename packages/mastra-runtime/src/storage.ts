@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { MastraCompositeStore } from "@mastra/core/storage";
 import { LibSQLStore } from "@mastra/libsql";
 import { PostgresStore } from "@mastra/pg";
 import { resolveDataDir } from "@uzina/db";
@@ -9,19 +10,22 @@ export type MastraStorageConfig =
   | {
       mode: "libsql";
       url: string;
+      telemetryDatabaseUrl?: string;
     }
   | {
       mode: "postgres";
       connectionString: string;
       schemaName: "mastra";
+      telemetryDatabaseUrl?: string;
     };
 
 export interface MastraStorageOptions {
   dataDir?: string;
   databaseUrl?: string;
+  telemetryDatabaseUrl?: string;
 }
 
-export type UzinaMastraStore = LibSQLStore | PostgresStore;
+export type UzinaMastraStore = LibSQLStore | PostgresStore | MastraCompositeStore;
 
 interface MastraStorageSingletonState {
   store?: UzinaMastraStore;
@@ -78,12 +82,18 @@ export function resolveMastraStorageConfig(
       ? options.databaseUrl
       : process.env.DATABASE_URL;
   const trimmedUrl = rawDbUrl?.trim();
+  const rawTelemetryUrl =
+    options.telemetryDatabaseUrl !== undefined
+      ? options.telemetryDatabaseUrl
+      : process.env.MASTRA_TELEMETRY_DATABASE_URL;
+  const telemetryDatabaseUrl = rawTelemetryUrl?.trim() || undefined;
 
   if (trimmedUrl && trimmedUrl.length > 0) {
     return {
       mode: "postgres",
       connectionString: trimmedUrl,
       schemaName: "mastra",
+      telemetryDatabaseUrl,
     };
   }
 
@@ -96,6 +106,7 @@ export function resolveMastraStorageConfig(
     return {
       mode: "libsql",
       url: ":memory:",
+      telemetryDatabaseUrl,
     };
   }
 
@@ -106,34 +117,78 @@ export function resolveMastraStorageConfig(
   return {
     mode: "libsql",
     url: pathToFileURL(dbPath).href,
+    telemetryDatabaseUrl,
   };
 }
 
-export function createMastraStorage(
-  options: MastraStorageOptions = {}
-): UzinaMastraStore {
-  const cfg = resolveMastraStorageConfig(options);
-  if (cfg.mode === "postgres") {
+function createBaseStoreFromUrl(id: string, url: string): LibSQLStore | PostgresStore {
+  if (url.startsWith("postgres://") || url.startsWith("postgresql://")) {
     return new PostgresStore({
-      id: "uzina-mastra",
-      connectionString: cfg.connectionString,
-      schemaName: cfg.schemaName,
+      id,
+      connectionString: url,
+      schemaName: "mastra",
     });
   }
-
   return new LibSQLStore({
-    id: "uzina-mastra",
-    url: cfg.url,
+    id,
+    url,
     maxRetries: 5,
     initialBackoffMs: 100,
     connectionTimeoutMs: 5000,
   });
 }
 
+export function createMastraStorage(
+  options: MastraStorageOptions = {}
+): UzinaMastraStore {
+  const cfg = resolveMastraStorageConfig(options);
+  const primaryStore: LibSQLStore | PostgresStore =
+    cfg.mode === "postgres"
+      ? new PostgresStore({
+          id: "uzina-mastra",
+          connectionString: cfg.connectionString,
+          schemaName: cfg.schemaName,
+        })
+      : new LibSQLStore({
+          id: "uzina-mastra",
+          url: cfg.url,
+          maxRetries: 5,
+          initialBackoffMs: 100,
+          connectionTimeoutMs: 5000,
+        });
+
+  if (!cfg.telemetryDatabaseUrl) {
+    return primaryStore;
+  }
+
+  const telemetryStore = createBaseStoreFromUrl(
+    "uzina-mastra-telemetry",
+    cfg.telemetryDatabaseUrl
+  );
+
+  return new MastraCompositeStore({
+    id: "uzina-mastra-composite",
+    default: primaryStore,
+    domains: {
+      ...(telemetryStore.stores?.observability
+        ? { observability: telemetryStore.stores.observability }
+        : {}),
+      ...(telemetryStore.stores?.datasets
+        ? { datasets: telemetryStore.stores.datasets }
+        : {}),
+      ...(telemetryStore.stores?.experiments
+        ? { experiments: telemetryStore.stores.experiments }
+        : {}),
+    },
+  });
+}
+
 function buildConfigKey(cfg: MastraStorageConfig): string {
-  return cfg.mode === "postgres"
-    ? `postgres:${cfg.schemaName}:${cfg.connectionString}`
-    : `libsql:${cfg.url}`;
+  const base =
+    cfg.mode === "postgres"
+      ? `postgres:${cfg.schemaName}:${cfg.connectionString}`
+      : `libsql:${cfg.url}`;
+  return cfg.telemetryDatabaseUrl ? `${base}|tel:${cfg.telemetryDatabaseUrl}` : base;
 }
 
 export async function getMastraStorageSingleton(
