@@ -6,6 +6,7 @@ import {
   PromptInjectionDetector,
   TokenLimiterProcessor,
   ToolSearchProcessor,
+  UnicodeNormalizer,
   defaultStabilityErrorProcessors,
   formatSkillsCatalog,
   type ErrorProcessorOrWorkflow,
@@ -21,8 +22,13 @@ import {
   type SkillCatalogEntry,
 } from "@mastra/core/processors";
 import type { MastraModelConfig } from "@mastra/core/llm";
-import type { AgencyAgentRole, AgentRole } from "@uzina/contracts";
+import type {
+  AgencyAgentRole,
+  AgentRole,
+  StuckAlertV2Extension,
+} from "@uzina/contracts";
 import {
+  StuckDetector,
   assertPathInsideWorkspace,
   estimateTokenCostUsd,
   loadNativeSkills,
@@ -33,6 +39,10 @@ import {
 import type { UzinaDb } from "@uzina/db";
 import { getProjectAccumulatedCostUsd } from "./finops.js";
 import { searchQmdScoped } from "./qmd.js";
+import {
+  createUzinaToolResultOffloadProcessor,
+  createUzinaTransientContextFilter,
+} from "./tool-offload-processor.js";
 
 const DEFAULT_STREAM_HOLDBACK_CHARS = 256;
 const TOOL_SEARCH_THRESHOLD = 8;
@@ -601,8 +611,22 @@ export function createUzinaSkillsCatalogProcessor(params: {
       systemMessages,
       requestContext,
     }: ProcessInputStepArgs) {
+      const controllerMode = requestContext?.get("controllerMode") as
+        | string
+        | undefined;
+      const modeFallbackRole: AgencyAgentRole | undefined =
+        controllerMode === "plan"
+          ? "software_architect"
+          : controllerMode === "build"
+            ? "tech_lead"
+            : controllerMode === "review"
+              ? "qa_appsec"
+              : controllerMode === "research"
+                ? "product_discovery"
+                : undefined;
       const dynamicRole =
         (requestContext?.get("agencyRole") as AgencyAgentRole | undefined) ??
+        modeFallbackRole ??
         params.role;
       const skillRole = mapAgencyRoleToSkillRole(dynamicRole);
       const rolesFilter: AgentRole[] | undefined = skillRole
@@ -752,12 +776,73 @@ export function resolveContextTokenLimit(providerType?: string): number {
   return 96_000;
 }
 
+const CORE_PROGRESSIVE_TOOL_PREFIXES = [
+  "mastra_workspace_read",
+  "mastra_workspace_edit",
+  "mastra_workspace_write",
+  "mastra_workspace_grep",
+  "mastra_workspace_list",
+  "mastra_workspace_ast_edit",
+  "read_file",
+  "edit_file",
+  "write_file",
+  "grep",
+];
+
+export function splitToolsForProgressiveDisclosure(
+  toolsCatalog: ToolsInput,
+  coreToolNames?: readonly string[]
+): { coreTools: ToolsInput; deferredTools: ToolsInput } {
+  const coreTools: ToolsInput = {};
+  const deferredTools: ToolsInput = {};
+  const explicitCore = coreToolNames ? new Set(coreToolNames) : null;
+
+  for (const [name, tool] of Object.entries(toolsCatalog)) {
+    const isCore = explicitCore
+      ? explicitCore.has(name)
+      : CORE_PROGRESSIVE_TOOL_PREFIXES.some((prefix) => name.startsWith(prefix));
+    if (isCore) {
+      coreTools[name] = tool;
+    } else {
+      deferredTools[name] = tool;
+    }
+  }
+  return { coreTools, deferredTools };
+}
+
+type ToolSearchMap = NonNullable<
+  ConstructorParameters<typeof ToolSearchProcessor>[0]["tools"]
+>;
+type ToolSearchEntry = ToolSearchMap[string];
+
+function isToolSearchEntry(value: unknown): value is ToolSearchEntry {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof (value as { id?: unknown }).id === "string"
+  );
+}
+
+function toToolSearchMap(tools: ToolsInput): ToolSearchMap {
+  const result: ToolSearchMap = {};
+  for (const [name, tool] of Object.entries(tools)) {
+    if (isToolSearchEntry(tool)) {
+      result[name] = tool;
+    }
+  }
+  return result;
+}
+
 export function createUzinaInputProcessors(params: {
   knownSecrets?: readonly string[] | (() => readonly string[]);
   toolsCatalog?: ToolsInput;
   providerType?: string;
   untrustedCheckout?: boolean;
   promptInjectionModel?: MastraModelConfig;
+  enableUnicodeNormalizer?: boolean;
+  enableTransientToolCallFilter?: boolean;
+  preserveRecentToolSteps?: number;
 }): InputProcessorOrWorkflow[] {
   const processors: InputProcessorOrWorkflow[] = [
     createUzinaPromptInjectionGuardProcessor({
@@ -766,6 +851,17 @@ export function createUzinaInputProcessors(params: {
     }),
     createSecretRedactionProcessor({ knownSecrets: params.knownSecrets }),
   ];
+
+  if (params.enableUnicodeNormalizer ?? true) {
+    processors.push(
+      new UnicodeNormalizer({
+        stripControlChars: false,
+        preserveEmojis: true,
+        collapseWhitespace: true,
+        trim: true,
+      })
+    );
+  }
 
   const llmDetector = createOptionalLlmPromptInjectionDetector(
     params.promptInjectionModel
@@ -778,15 +874,29 @@ export function createUzinaInputProcessors(params: {
     ? Object.keys(params.toolsCatalog).length
     : 0;
   if (params.toolsCatalog && toolsCount >= TOOL_SEARCH_THRESHOLD) {
+    const { deferredTools } = splitToolsForProgressiveDisclosure(
+      params.toolsCatalog
+    );
+    const searchCatalog =
+      Object.keys(deferredTools).length > 0 ? deferredTools : params.toolsCatalog;
     processors.push(
       new ToolSearchProcessor({
-        tools: {},
+        tools: toToolSearchMap(searchCatalog),
         includeResolvedTools: true,
         storage: "context",
         search: {
           topK: 5,
           autoLoad: true,
         },
+      })
+    );
+  }
+
+  if (params.enableTransientToolCallFilter) {
+    processors.push(
+      createUzinaTransientContextFilter({
+        filterAfterToolSteps: params.preserveRecentToolSteps ?? 4,
+        preserveModelOutput: true,
       })
     );
   }
@@ -804,12 +914,24 @@ export function createUzinaInputProcessors(params: {
 export function createUzinaOutputProcessors(params: {
   knownSecrets?: readonly string[] | (() => readonly string[]);
   onTailFlushed?: (flushedTail: string) => void;
+  enableToolResultOffload?: boolean;
+  workspaceRoot?: string;
+  toolResultOffloadMaxBytes?: number;
 }): OutputProcessorOrWorkflow[] {
   return [
     createSecretRedactionProcessor({
       knownSecrets: params.knownSecrets,
       onTailFlushed: params.onTailFlushed,
     }),
+    ...(params.enableToolResultOffload
+      ? [
+          createUzinaToolResultOffloadProcessor({
+            workspaceRoot: params.workspaceRoot,
+            maxInlineBytes: params.toolResultOffloadMaxBytes,
+            knownSecrets: params.knownSecrets,
+          }),
+        ]
+      : []),
   ];
 }
 
@@ -998,6 +1120,96 @@ export function createBudgetGuardProcessor(params: {
           budgetCapUsd: cap,
         });
         abort("BUDGET_CAP_EXCEEDED");
+      }
+      return messageList;
+    },
+  };
+}
+
+function extractToolErrorText(result: unknown): string | undefined {
+  if (!result || typeof result !== "object") {
+    return undefined;
+  }
+  const rec = result as Record<string, unknown>;
+  if (rec.isError === true || rec.ok === false || typeof rec.error === "string") {
+    const msg =
+      typeof rec.error === "string"
+        ? rec.error
+        : typeof rec.message === "string"
+          ? rec.message
+          : JSON.stringify(rec);
+    return msg.slice(0, 500);
+  }
+  return undefined;
+}
+
+/**
+ * Conecta o `StuckDetector` aos hooks nativos do Mastra (`processToolResult` e `processOutputStep`)
+ * usando `TripWire` (`abort(reason, { retry: true })` na 2ª falha para exigir hipótese de causa-raiz
+ * e `abort(..., { retry: false })` quando um `StuckAlert` fatal é disparado).
+ * Requer `maxProcessorRetries >= 2` no `Agent` para que o retry do TripWire funcione.
+ */
+export function createUzinaStuckDetectorProcessor(params: {
+  detector?: StuckDetector;
+  onAlert?: (alert: StuckAlertV2Extension) => void;
+} = {}) {
+  const detector = params.detector ?? new StuckDetector();
+  let turnIndex = 0;
+
+  return {
+    id: "uzina-stuck-detector",
+    name: "Uzina Stuck Detector (TripWire)",
+    processToolResult({ result, toolName, args, abort }: ProcessToolResultArgs): void {
+      const errorMessage = extractToolErrorText(result);
+      const alert = detector.recordTurn({
+        turnIndex: turnIndex++,
+        actionType: "tool_call",
+        toolName,
+        actionSignature:
+          args !== undefined ? JSON.stringify(args).slice(0, 200) : undefined,
+        observationSignature:
+          typeof result === "string"
+            ? result.slice(0, 200)
+            : JSON.stringify(result)?.slice(0, 200),
+        errorMessage,
+      });
+
+      if (alert) {
+        params.onAlert?.(alert);
+        abort(`STUCK_DETECTED:${alert.pattern}: ${alert.reason}`, {
+          retry: false,
+        });
+      }
+
+      if (errorMessage) {
+        const strike = detector.getStrikeStatus();
+        if (
+          strike.requiresRootCauseHypothesis &&
+          !strike.escalateToArchitect &&
+          strike.directiveMessage
+        ) {
+          abort(strike.directiveMessage, { retry: true });
+        }
+      }
+    },
+    processOutputStep({
+      messageList,
+      toolCalls,
+      text,
+      abort,
+    }: ProcessOutputStepArgs) {
+      if (!toolCalls || toolCalls.length === 0) {
+        const alert = detector.recordTurn({
+          turnIndex: turnIndex++,
+          actionType: "assistant_text",
+          observationSignature: (text ?? "").slice(0, 200),
+        });
+        if (alert) {
+          params.onAlert?.(alert);
+          abort(`STUCK_DETECTED:${alert.pattern}: ${alert.reason}`, {
+            retry: false,
+          });
+        }
       }
       return messageList;
     },

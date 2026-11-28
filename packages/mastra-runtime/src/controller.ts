@@ -44,6 +44,37 @@ const SESSION_IDLE_TTL_MS = 30 * 60 * 1000;
 const THREAD_LOCK_TTL_MS = 5 * 60 * 1000;
 const MAX_ACTIVE_SESSIONS = 200;
 
+export interface ThreadLockRegistryLike {
+  threadLocks: Map<string, { ownerSessionId: string; acquiredAt: number }>;
+}
+
+export function createUzinaThreadLock(
+  registry: ThreadLockRegistryLike = {
+    threadLocks: new Map<string, { ownerSessionId: string; acquiredAt: number }>(),
+  }
+) {
+  return {
+    acquire: (threadId: string) => {
+      const now = Date.now();
+      const existing = registry.threadLocks.get(threadId);
+      if (existing && now - existing.acquiredAt < THREAD_LOCK_TTL_MS) {
+        throw new WorkflowRuntimeError({
+          statusCode: 409,
+          code: "THREAD_LOCKED",
+          message: `Thread '${threadId}' já está em uso por outra sessão ativa.`,
+        });
+      }
+      registry.threadLocks.set(threadId, {
+        ownerSessionId: threadId,
+        acquiredAt: now,
+      });
+    },
+    release: (threadId: string) => {
+      registry.threadLocks.delete(threadId);
+    },
+  };
+}
+
 export const AGENCY_ROLE_TO_CONTROLLER_MODE: Record<
   AgencyAgentRole,
   AgencyControllerModeId
@@ -378,7 +409,7 @@ export async function getOrCreateUzinaAgentController(params: {
     inputProcessors: [
       ...createUzinaInputProcessors({ toolsCatalog: sharedTools }),
       modePlaybookProcessor,
-      createUzinaSkillsCatalogProcessor({ role: "software_architect" }),
+      createUzinaSkillsCatalogProcessor({}),
       createUzinaSemanticRecallProcessor({ db: params.db }),
     ],
     outputProcessors: createUzinaOutputProcessors({}),
@@ -390,23 +421,39 @@ export async function getOrCreateUzinaAgentController(params: {
     storage,
     memory,
     agent: backingAgent,
-    disableBuiltinTools: ["subagent"],
-    threadLock: {
-      acquire: (threadId: string) => {
-        const now = Date.now();
-        const existing = registry.threadLocks.get(threadId);
-        if (existing && now - existing.acquiredAt < THREAD_LOCK_TTL_MS) {
-          return;
-        }
-        registry.threadLocks.set(threadId, {
-          ownerSessionId: threadId,
-          acquiredAt: now,
-        });
+    subagents: [
+      {
+        id: "codebase_scout",
+        name: "Codebase Scout (Forked Read-Only)",
+        description:
+          "Explora o repositório preservando o prefix-cache da thread pai em modo somente leitura.",
+        instructions:
+          "Você é o explorador de codebase do Uzina Studio. Leia arquivos, símbolos e memórias QMD sem modificar nenhum arquivo.",
+        forked: true,
+        maxSteps: 6,
+        allowedWorkspaceTools: [
+          "mastra_workspace_read_file",
+          "mastra_workspace_list_files",
+          "mastra_workspace_grep",
+        ],
       },
-      release: (threadId: string) => {
-        registry.threadLocks.delete(threadId);
+      {
+        id: "security_reviewer",
+        name: "Security Reviewer (Clean Context)",
+        description:
+          "Revisor AppSec independente em contexto limpo (sem viés do histórico de construção).",
+        instructions:
+          "Você é o revisor AppSec independente do Uzina Studio. Audite vulnerabilidades, segredos expostos e validações Zod em modo estritamente somente leitura.",
+        forked: false,
+        maxSteps: 6,
+        allowedControllerTools: [
+          "qmd_search",
+          "read_project_file",
+          "list_project_files",
+        ],
       },
-    },
+    ],
+    threadLock: createUzinaThreadLock(registry),
     modes: [
       {
         id: "discovery",

@@ -17,7 +17,8 @@ export type WorkflowRuntimeErrorCode =
   | "BUDGET_CAP_EXCEEDED"
   | "TOOL_POLICY_DENIED"
   | "INVALID_MODE_TRANSITION"
-  | "AGENCY_NO_RESPONSE";
+  | "AGENCY_NO_RESPONSE"
+  | "THREAD_LOCKED";
 
 export class WorkflowRuntimeError extends Error {
   readonly statusCode: number;

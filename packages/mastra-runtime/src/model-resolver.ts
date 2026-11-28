@@ -1,4 +1,10 @@
-import type { MastraModelConfig } from "@mastra/core/llm";
+import {
+  MastraModelGateway,
+  ModelsDevGateway,
+  type GatewayLanguageModel,
+  type MastraModelConfig,
+  type ProviderConfig,
+} from "@mastra/core/llm";
 import {
   isPrivateOrLoopbackUrl,
   type AgencyAgentRole,
@@ -464,4 +470,232 @@ export function createTenantModelResolver(deps: {
       }).model;
     },
   };
+}
+
+export interface FallbackModelEntry {
+  id: string;
+  model: MastraModelConfig;
+  maxRetries: number;
+}
+
+/**
+ * Monta a cadeia ordenada de modelos de fallback da organização para um papel,
+ * compatível com o suporte nativo `model: [...]` + `maxRetries` do `Agent` Mastra.
+ */
+export async function resolveFallbackChainForRole(
+  db: UzinaDb,
+  params: {
+    organizationId: string;
+    agentRole: AgencyAgentRole;
+    masterKey?: string | Buffer;
+    preferredProviderId?: string | null;
+    maxRetriesPerModel?: number;
+  }
+): Promise<FallbackModelEntry[]> {
+  const maxRetries = params.maxRetriesPerModel ?? 2;
+  const rawProfiles = await db
+    .select()
+    .from(providerProfiles)
+    .where(eq(providerProfiles.organizationId, params.organizationId))
+    .orderBy(desc(providerProfiles.isDefault), desc(providerProfiles.updatedAt));
+
+  const validProfiles = rawProfiles.filter((p) => isProviderType(p.providerType));
+  const chain: FallbackModelEntry[] = [];
+  const seenIds = new Set<string>();
+
+  const primary = await resolveOrganizationModelConfig(db, {
+    organizationId: params.organizationId,
+    agentRole: params.agentRole,
+    masterKey: params.masterKey,
+    preferredProviderId: params.preferredProviderId ?? undefined,
+  });
+
+  if (primary) {
+    seenIds.add(primary.providerProfileId);
+    chain.push({
+      id: primary.modelId,
+      model: primary.mastraModel.model,
+      maxRetries,
+    });
+  }
+
+  for (const profile of validProfiles) {
+    if (seenIds.has(profile.id)) continue;
+    const alt = await resolveOrganizationModelConfig(db, {
+      organizationId: params.organizationId,
+      agentRole: params.agentRole,
+      masterKey: params.masterKey,
+      preferredProviderId: profile.id,
+    });
+    if (alt && !chain.some((item) => item.id === alt.modelId)) {
+      seenIds.add(profile.id);
+      chain.push({
+        id: alt.modelId,
+        model: alt.mastraModel.model,
+        maxRetries,
+      });
+    }
+  }
+
+  return chain;
+}
+
+/**
+ * Estrutura instruções de sistema separando prefixo estático cacheável (regras + contrato + workspace)
+ * de sufixo dinâmico (objetivo da tarefa atual). Para Anthropic, injeta `cacheControl: { type: "ephemeral" }`
+ * no bloco estático.
+ */
+export function buildCacheableSystemInstructions(params: {
+  staticPrefix: string;
+  dynamicSuffix?: string;
+  providerType?: string;
+}):
+  | string
+  | Array<{
+      role: "system";
+      content: string;
+      providerOptions?: Record<string, Record<string, unknown>>;
+    }> {
+  const cleanStatic = params.staticPrefix.trim();
+  const cleanDynamic = params.dynamicSuffix?.trim();
+
+  if (params.providerType?.toLowerCase() === "anthropic") {
+    const blocks: Array<{
+      role: "system";
+      content: string;
+      providerOptions?: Record<string, Record<string, unknown>>;
+    }> = [
+      {
+        role: "system",
+        content: cleanStatic,
+        providerOptions: {
+          anthropic: {
+            cacheControl: { type: "ephemeral" },
+          },
+        },
+      },
+    ];
+    if (cleanDynamic) {
+      blocks.push({
+        role: "system",
+        content: cleanDynamic,
+      });
+    }
+    return blocks;
+  }
+
+  return cleanDynamic ? `${cleanStatic}\n\n${cleanDynamic}` : cleanStatic;
+}
+
+/**
+ * Gateway nativo `MastraModelGateway` conectado ao Cofre AES-256-GCM do Uzina Studio.
+ * Permite que `AgentController` resolva modelos da organização sem expor chaves no ambiente.
+ */
+export class UzinaVaultModelGateway extends MastraModelGateway {
+  readonly id = "uzina-vault";
+  readonly name = "Uzina Provider Vault Gateway";
+  private readonly db: UzinaDb;
+  private readonly organizationId: string;
+  private readonly masterKey?: string | Buffer;
+
+  constructor(deps: {
+    db: UzinaDb;
+    organizationId: string;
+    masterKey?: string | Buffer;
+  }) {
+    super();
+    this.db = deps.db;
+    this.organizationId = deps.organizationId;
+    this.masterKey = deps.masterKey;
+  }
+
+  override handlesModel(modelId: string): boolean {
+    return modelId.startsWith("uzina-vault/") || modelId.includes("/");
+  }
+
+  override async fetchProviders(): Promise<Record<string, ProviderConfig>> {
+    const rows = await this.db
+      .select()
+      .from(providerProfiles)
+      .where(eq(providerProfiles.organizationId, this.organizationId))
+      .orderBy(desc(providerProfiles.isDefault));
+
+    const result: Record<string, ProviderConfig> = {};
+    for (const row of rows) {
+      if (!isProviderType(row.providerType)) continue;
+      const defaults = DEFAULT_PROVIDER_MODELS[row.providerType];
+      result[row.providerType] = {
+        name: row.name,
+        apiKeyEnvVar: `UZINA_VAULT_${row.providerType.toUpperCase()}`,
+        gateway: this.id,
+        models: [defaults.tier3, defaults.tier2],
+        ...(row.baseUrl ? { url: row.baseUrl } : {}),
+      };
+    }
+    return result;
+  }
+
+  override async buildUrl(modelId: string): Promise<string | undefined> {
+    const providerPrefix = modelId.replace(/^uzina-vault\//, "").split("/")[0];
+    const rows = await this.db
+      .select()
+      .from(providerProfiles)
+      .where(eq(providerProfiles.organizationId, this.organizationId));
+    const match = rows.find((r) => r.providerType === providerPrefix);
+    return match?.baseUrl ?? undefined;
+  }
+
+  override async getApiKey(modelId: string): Promise<string> {
+    const clean = modelId.replace(/^uzina-vault\//, "");
+    const providerPrefix = clean.split("/")[0];
+    const rows = await this.db
+      .select()
+      .from(providerProfiles)
+      .where(eq(providerProfiles.organizationId, this.organizationId));
+    const match =
+      rows.find((r) => r.providerType === providerPrefix) ??
+      rows.find((r) => r.isDefault) ??
+      rows[0];
+    if (!match || !match.encryptedApiKey) {
+      throw new Error(
+        `UZINA_VAULT_GATEWAY_NO_PROVIDER: Organização '${this.organizationId}' sem provedor/chave para '${modelId}'.`
+      );
+    }
+    if (!this.masterKey) {
+      throw new Error("UZINA_VAULT_GATEWAY_NO_MASTER_KEY");
+    }
+    const keyBuf =
+      typeof this.masterKey === "string"
+        ? parseMasterKeyBuffer(this.masterKey)
+        : this.masterKey;
+    const decrypted = decryptSecret({
+      encrypted: match.encryptedApiKey,
+      masterKey: keyBuf,
+      organizationId: match.organizationId,
+      providerType: match.providerType as ProviderType,
+    });
+    if (!decrypted) {
+      throw new Error(
+        `UZINA_VAULT_GATEWAY_DECRYPT_FAILED: Falha ao descriptografar chave para '${modelId}'.`
+      );
+    }
+    return decrypted;
+  }
+
+  override resolveLanguageModel(args: {
+    modelId: string;
+    providerId: string;
+    apiKey: string;
+  }): Promise<GatewayLanguageModel> | GatewayLanguageModel {
+    const delegate = new ModelsDevGateway();
+    return delegate.resolveLanguageModel(args);
+  }
+}
+
+export function createUzinaVaultModelGateway(deps: {
+  db: UzinaDb;
+  organizationId: string;
+  masterKey?: string | Buffer;
+}): UzinaVaultModelGateway {
+  return new UzinaVaultModelGateway(deps);
 }

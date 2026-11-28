@@ -30,10 +30,12 @@ import {
   type OpenCodeRunSessionOptionsInput,
   type ScopedCheckDiagnostic,
   type ScopedCheckResult,
+  type StuckAlertV2Extension,
   type ToolPoliciesMap,
   type WorkspaceKind,
 } from "@uzina/contracts";
 import {
+  StuckDetector,
   assertPathInsideWorkspace,
   redactSensitiveText,
   validateMigrationSafety,
@@ -55,9 +57,12 @@ import {
   createSecretRedactionProcessor,
   createUzinaAgentsMdInjector,
   createUzinaErrorProcessors,
+  createUzinaInputProcessors,
   createUzinaSkillsContext,
+  createUzinaStuckDetectorProcessor,
   isSensitiveWorkspaceFile,
 } from "./processors.js";
+import { createUzinaToolResultOffloadProcessor } from "./tool-offload-processor.js";
 
 function normalizeTrackerKey(targetPath: string, root: string): string {
   const abs = path.isAbsolute(targetPath)
@@ -1130,8 +1135,21 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
           beforeToolCall: beforeToolHook,
           afterToolCall: afterToolHook,
         },
+        [WORKSPACE_TOOLS.FILESYSTEM.WRITE_FILE]: {
+          enabled: options.mode !== "plan",
+          requireReadBeforeWrite: true,
+        },
+        [WORKSPACE_TOOLS.FILESYSTEM.EDIT_FILE]: {
+          enabled: options.mode !== "plan",
+          requireReadBeforeWrite: true,
+        },
         [WORKSPACE_TOOLS.FILESYSTEM.APPLY_PATCH]: {
           enabled: options.mode !== "plan",
+          requireReadBeforeWrite: true,
+        },
+        [WORKSPACE_TOOLS.FILESYSTEM.AST_EDIT]: {
+          enabled: options.mode !== "plan",
+          requireReadBeforeWrite: true,
         },
         [WORKSPACE_TOOLS.SANDBOX.EXECUTE_COMMAND]: { enabled: false },
         [WORKSPACE_TOOLS.SANDBOX.GET_PROCESS_OUTPUT]: { enabled: false },
@@ -1182,8 +1200,21 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
         .filter(Boolean)
         .join("\n\n");
 
+      const stuckDetector = new StuckDetector();
+      let detectedStuckAlert: StuckAlertV2Extension | null = null;
+
       const outputProcessors = [
         createSecretRedactionProcessor({ knownSecrets }),
+        createUzinaToolResultOffloadProcessor({
+          workspaceRoot,
+          knownSecrets,
+        }),
+        createUzinaStuckDetectorProcessor({
+          detector: stuckDetector,
+          onAlert: (alert) => {
+            detectedStuckAlert = alert;
+          },
+        }),
         ...(db && options.projectId && options.budgetCapUsd
           ? [
               createBudgetGuardProcessor({
@@ -1222,8 +1253,13 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
         model: resolvedModel,
         workspace,
         ...(microLoopTools ? { tools: microLoopTools } : {}),
+        maxProcessorRetries: 3,
         inputProcessors: [
-          createSecretRedactionProcessor({ knownSecrets }),
+          ...createUzinaInputProcessors({
+            knownSecrets,
+            enableUnicodeNormalizer: true,
+            enableTransientToolCallFilter: true,
+          }),
           createUzinaAgentsMdInjector({ workspaceRoot }),
         ],
         outputProcessors,
@@ -1233,17 +1269,52 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
       const rc = new RequestContext();
       rc.set("workspaceRoot", workspaceRoot);
 
-      const genResult = await agent.generate(
-        redactSensitiveText(options.prompt, knownSecrets),
-        {
-          requestContext: rc,
-          maxSteps: options.maxSteps ?? 12,
-          abortSignal: internalAbort.signal,
-        }
-      );
+      const promptInput = redactSensitiveText(options.prompt, knownSecrets);
+      const baseGenerateOptions = {
+        requestContext: rc,
+        maxSteps: options.maxSteps ?? 12,
+        abortSignal: internalAbort.signal,
+        prepareStep: () => {
+          const strike = stuckDetector.getStrikeStatus();
+          if (strike.requiresRootCauseHypothesis && strike.directiveMessage) {
+            return {
+              systemMessages: [
+                {
+                  role: "system" as const,
+                  content: `${systemInstructions}\n\n[STUCK_GUARD]: ${strike.directiveMessage}`,
+                },
+              ],
+            };
+          }
+          return undefined;
+        },
+      };
 
-      let structuredOutput: unknown = undefined;
-      if (options.outputSchema && genResult.text) {
+      let genResult: Awaited<ReturnType<typeof agent.generate>>;
+      if (options.outputSchema) {
+        try {
+          genResult = await agent.generate(promptInput, {
+            ...baseGenerateOptions,
+            structuredOutput: {
+              schema: options.outputSchema,
+              jsonPromptInjection: true,
+            },
+          });
+        } catch (structuredErr) {
+          const errId = (structuredErr as { id?: string } | null)?.id;
+          if (errId === "STRUCTURED_OUTPUT_SCHEMA_VALIDATION_FAILED") {
+            genResult = await agent.generate(promptInput, baseGenerateOptions);
+          } else {
+            throw structuredErr;
+          }
+        }
+      } else {
+        genResult = await agent.generate(promptInput, baseGenerateOptions);
+      }
+
+      let structuredOutput: unknown =
+        (genResult as { object?: unknown }).object ?? undefined;
+      if (structuredOutput === undefined && options.outputSchema && genResult.text) {
         try {
           const fencedMatch = /```(?:json)?\s*(\{[\s\S]*?\})\s*```/i.exec(
             genResult.text
@@ -1259,6 +1330,19 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
       }
 
       const usage = genResult.totalUsage ?? genResult.usage;
+      const usageExtra = usage as
+        | {
+            cacheReadTokens?: number;
+            cachedInputTokens?: number;
+            cacheReadInputTokens?: number;
+          }
+        | undefined;
+      const cacheReadTokens =
+        usageExtra?.cacheReadTokens ??
+        usageExtra?.cachedInputTokens ??
+        usageExtra?.cacheReadInputTokens ??
+        0;
+
       return OpenCodeSessionResultSchema.parse({
         sessionId: `ws-${Date.now()}`,
         status: budgetExceeded
@@ -1271,13 +1355,13 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
         lockedModelId: modelIdLabel,
         finalText: redactSensitiveText(genResult.text ?? "", knownSecrets),
         structuredOutput,
-        stuckAlert: null,
+        stuckAlert: detectedStuckAlert,
         touchedFiles: Array.from(touchedFilesSet),
         commandsExecuted: [],
         tokenUsage: {
           inputTokens: usage?.inputTokens ?? 0,
           outputTokens: usage?.outputTokens ?? 0,
-          cacheReadTokens: 0,
+          cacheReadTokens,
         },
         turns: genResult.steps?.length ?? 1,
         durationMs: Date.now() - startedAt,

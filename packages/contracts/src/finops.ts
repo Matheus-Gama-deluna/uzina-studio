@@ -198,3 +198,24 @@ export const EngineConfigResponseSchema = z
   })
   .strict();
 export type EngineConfigResponse = z.infer<typeof EngineConfigResponseSchema>;
+
+export const HarnessRuntimeOptionsSchema = z
+  .object({
+    enableUnicodeNormalizer: z.boolean().default(true),
+    enablePromptInjectionGuard: z.boolean().default(true),
+    enableToolResultOffload: z.boolean().default(true),
+    toolResultOffloadMaxBytes: z.number().int().min(1024).max(262_144).default(16_384),
+    enableTransientToolCallFilter: z.boolean().default(true),
+    preserveRecentToolSteps: z.number().int().min(1).max(20).default(4),
+    enableStuckDetectorProcessor: z.boolean().default(true),
+    maxProcessorRetries: z.number().int().min(0).max(5).default(3),
+    enableWorkspaceAstEdit: z.boolean().default(true),
+    requireReadBeforeWrite: z.boolean().default(true),
+    writeLockTimeoutMs: z.number().int().min(1_000).max(120_000).default(15_000),
+    enableQmdRerank: z.boolean().default(false),
+    omActivateAfterIdleSeconds: z.number().int().min(60).max(86_400).default(900),
+  })
+  .strict();
+export type HarnessRuntimeOptions = z.infer<typeof HarnessRuntimeOptionsSchema>;
+export const DEFAULT_HARNESS_RUNTIME_OPTIONS: HarnessRuntimeOptions =
+  HarnessRuntimeOptionsSchema.parse({});

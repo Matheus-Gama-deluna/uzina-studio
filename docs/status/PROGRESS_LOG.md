@@ -544,3 +544,12 @@ Registro cronológico curto de cada fase ou slice concluído, decisões tomadas 
   * `pnpm verify`: **34/34 tasks OK**, **0 warnings Turbopack**.
   * `pnpm test:e2e`: **9 passed (39.9s)** (`sim-arc1` 2/2, `sim-arc2` 1/1 clicando botão real QMD, `slice40` 1/1, `slices-31-35` 2/2, `slices-36-38` 1/1, `smoke` 2/2).
   * Re-simulação Visual Ao Vivo (`visual-audit-probe.mjs`): **12/12 rotas** (`/exec` incluída) com `accentCtaCount <= 1` (`0` ou `1`), `overflowX === false` nos 3 viewports (`1440×900`, `768×1024`, `390×844`) e `0` erros de console/HTTP; `docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile sandbox config -q` aprovado (`exit 0`).
+
+---
+
+## 2026-11-28 — Wave 1 (Slices 43 + 44): Paridade do Builder, Context Engineering & Memória Avançada (`feat/wave-1-slices-43-44-builder-parity-context-memory`)
+
+* **Entregue ([dossiê](docs/slices/slices-43-44-builder-parity-context-memory.md)):**
+  * **Slice 43:** `HarnessRuntimeOptionsSchema` em `packages/contracts/src/finops.ts`, `createUzinaStuckDetectorProcessor` (`TripWire` retry `true`/`false`), `resolveFallbackChainForRole`, `buildCacheableSystemInstructions` (Anthropic `ephemeral` cache), `UzinaVaultModelGateway`, `AST_EDIT` (`@ast-grep/napi`), `requireReadBeforeWrite`, `maxProcessorRetries: 3`, `prepareStep`, `structuredOutput` e extração de `cacheReadTokens` em `workspace-adapter.ts`.
+  * **Slice 44:** `packages/mastra-runtime/src/tool-offload-processor.ts` (`offloadToolResultPayload` + `.uzina/scratch/` + `.git/info/exclude` + `ToolCallFilter`), `UnicodeNormalizer` + `splitToolsForProgressiveDisclosure` em `processors.ts`, `skillResultRedactor` + `activateAfterIdle` + `mergeUzinaWorkingMemoryScoped` + `createReadOnlyAuditorMemory` + `copyThreadForForkedSubagent` em `memory-runtime.ts`, subagentes governados + `createUzinaThreadLock` (`409 THREAD_LOCKED`) em `controller.ts` e `QmdReranker` top-20 em `qmd.ts`.
+* **Validação:** `wave1-slices-43-44` (`16/16 passed`), `node scripts/check-no-ee.mjs` (`0`), `pnpm verify` (`34/34 OK`), `test-critic` (`flash`) e `factory-verifier` (`inherit`).

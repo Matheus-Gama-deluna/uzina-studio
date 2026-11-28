@@ -242,3 +242,13 @@
   - [x] `validateDockerHostEndpoint` + bloqueio em `defaultDockerRunner` em `docker-workspace.ts` + serviço `docker-proxy` (`profiles: ["sandbox"]`, `tecnativa/docker-socket-proxy:0.3`, `internal: true`) em `docker-compose.vps.yml` (validado com `docker compose config -q`)
   - [x] Detecção WSL2 Docker (`wsl -e docker --version`) em `uzina doctor` (`apps/cli/src/cli.ts`)
   - [x] `packages/opencode-bridge/tests/slice42-docker-host-proxy.test.ts` (`11/11`) + `apps/cli/tests/slice42-doctor-wsl2.test.ts` (`2/2`) + `pnpm test:e2e` (`9/9 passed`) + `pnpm verify` (`34/34 OK`)
+
+---
+
+## Plano Mestre Evolução v3 — Wave 1: Slices 43 + 44 (`feat/wave-1-slices-43-44-builder-parity-context-memory`)
+> Plano Mestre: `docs/planos/plano-mestre-evolucao-agentes-v3-slices-43-50.md` · Dossiê: `docs/slices/slices-43-44-builder-parity-context-memory.md`
+
+- [x] **Slices 43 + 44 (Wave 1) — Paridade Builder, Context Engineering & Memória Avançada**
+  - [x] `HarnessRuntimeOptionsSchema`, `createUzinaStuckDetectorProcessor` (`TripWire`), `buildCacheableSystemInstructions`, `resolveFallbackChainForRole`, `UzinaVaultModelGateway`, `AST_EDIT` (`@ast-grep/napi`), `requireReadBeforeWrite`, `maxProcessorRetries: 3`, `prepareStep`, `structuredOutput` e `cacheReadTokens`
+  * [x] `offloadToolResultPayload` + `createUzinaToolResultOffloadProcessor` (`.uzina/scratch/` + `.git/info/exclude`), `ToolCallFilter`, `UnicodeNormalizer`, `splitToolsForProgressiveDisclosure`, `skillResultRedactor`, `activateAfterIdle`, `mergeUzinaWorkingMemoryScoped`, `createReadOnlyAuditorMemory`, `copyThreadForForkedSubagent`, `createUzinaThreadLock` (`409 THREAD_LOCKED`), subagentes governados e `QmdReranker` top-20
+  - [x] `packages/mastra-runtime/tests/wave1-slices-43-44.test.ts` (`16/16 passed`) + `node scripts/check-no-ee.mjs` (`0`) + `pnpm verify` (`34/34 OK`)

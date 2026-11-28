@@ -8,6 +8,7 @@ export * from "./prototypes.js";
 export * from "./finops.js";
 export * from "./model-resolver.js";
 export * from "./processors.js";
+export * from "./tool-offload-processor.js";
 export * from "./memory-runtime.js";
 export * from "./background-tasks.js";
 export * from "./symbol-locks.js";
