@@ -273,3 +273,12 @@
   - [x] **Slice 46:** `MastraCompositeStore`, `@mastra/observability` (`MastraStorageExporter` + `retainStorageExporterOnPlatform: true` + `SensitiveDataFilter` + `addFeedback`), `PIIDetector`/`SystemPromptScrubber`/`BatchPartsProcessor`/`TokenCostControl`/`ResponseCache`, `captureFailureTraceToDatasetScoped`, `createUzinaTrajectoryScorer` + `compareUzinaExperiments`, `GET /api/finops/traces/summary` e card em `/app/finops`
   - [x] **Slice 47:** `EgressCredentialProxy` (`127.0.0.1:0` + `timingSafeEqual` + anti-SSRF), `UzinaDockerSandbox` + cache por `deliverableId` + `createUzinaDockerRepoTemplate` (BuildKit secrets), `createDurableAgent` opt-in, `createSafeStopWhen`, `run.timeTravel()` (`WORKFLOW_TIME_TRAVEL_ALREADY_CLAIMED` -> `409`) e `recoverActiveRunsOnBoot()`
   - [x] **Slice 48:** `createUzinaAgencySupervisor` + `assertNotSelfApproval`, `UzinaPromptBlocksManager` (`@mastra/editor@0.17.2` Apache-2.0 sem `/ee`), `WebhookSignalProvider` + `evaluateTriageRules` + `POST /api/webhooks/factory` (HMAC + anti-replay), `registerUzinaMaintenanceSchedules`, `backgroundTasks` e `uzina harness audit` (`slice47-credential-proxy` 11/11, `wave3-slices-46-47-48` 13/13, `wave3-finops-webhooks` 3/3)
+
+---
+
+## Plano Mestre Evolução v3 — Wave 4: Slices 49 + 50 (`feat/wave-4-slices-49-50-acp-channels-voice-multirepo-a2a`) ★ Plano v3 Completo
+> Dossiê Consolidado: `docs/slices/wave-4-slices-49-50-acp-channels-voice-multirepo-a2a.md`
+
+- [x] **Slices 49 + 50 (Wave 4) — Ecossistema Aberto (ACP/Channels), Voz STS Realtime, Multi-Repo, Speculative Branching & A2A v1.0**
+  - [x] **Slice 49:** `acp-channels.ts`, `acp-bridge.ts` (`@mastra/acp@0.4.5` allowlist + fail-closed), `channels-bridge.ts` (HMAC Slack/Telegram/Discord/Teams + replay guard + allowlist), rota `/api/agent-controllers/[id]/channels/[platform]/webhook` e CLI `uzina acp`
+  - [x] **Slice 50:** `advanced-factory.ts`, `realtime-voice.ts` (`@mastra/voice-google-gemini-live` + `@mastra/voice-openai-realtime` + fallback Slice 37 + `POST /api/voice/realtime/session`), `multirepo-orchestrator.ts`, `speculative-branching.ts`, `a2a-bridge.ts` (JWS Agent Card + anti-SSRF + `execution_events`, `GET /api/.well-known/[agentId]/agent-card.json` e `POST /api/a2a/[agentId]`) (`wave4-slices-49-50` 11/11, `wave4-acp-channels-a2a-voice` 3/3)

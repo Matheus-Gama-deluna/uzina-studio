@@ -26,3 +26,5 @@ export * from "./notifications.js";
 export * from "./executive.js";
 export * from "./mcp-config.js";
 export * from "./factory-signals.js";
+export * from "./acp-channels.js";
+export * from "./advanced-factory.js";

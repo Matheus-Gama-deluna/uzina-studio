@@ -106,6 +106,15 @@ const HarnessAuditOptionsSchema = z
   })
   .strict();
 
+const AcpServerOptionsSchema = z
+  .object({
+    command: z.literal("acp"),
+    projectId: z.uuid().optional(),
+    dryRun: z.boolean().default(false),
+    json: z.boolean().default(false),
+  })
+  .strict();
+
 export type ParsedCliCommand =
   | { command: "help" }
   | { command: "version" }
@@ -116,7 +125,8 @@ export type ParsedCliCommand =
   | z.infer<typeof MemorySearchOptionsSchema>
   | z.infer<typeof CodeSkeletonOptionsSchema>
   | z.infer<typeof IndexCodeOptionsSchema>
-  | z.infer<typeof HarnessAuditOptionsSchema>;
+  | z.infer<typeof HarnessAuditOptionsSchema>
+  | z.infer<typeof AcpServerOptionsSchema>;
 
 export interface SpawnServerPlan {
   mode: "start" | "dev";
@@ -161,6 +171,11 @@ export interface UzinaCliDependencies {
     projectId?: string;
     applyDraftPr: boolean;
   }) => Promise<HarnessAuditReport>;
+  acpServer?: (opts: {
+    projectId?: string;
+    dryRun: boolean;
+    singleProcessPglite: boolean;
+  }) => Promise<number>;
   cwd?: string;
 }
 
@@ -423,6 +438,31 @@ export function parseCliCommand(argv: string[]): ParsedCliCommand {
       command: "harness:audit",
       projectId,
       applyDraftPr,
+      json,
+    });
+  }
+
+  if (first === "acp") {
+    let projectId: string | undefined;
+    let dryRun = false;
+    let json = false;
+    for (let i = 1; i < argv.length; i += 1) {
+      const arg = argv[i]!;
+      if (arg === "--project") {
+        projectId = readNextFlagValue(argv, i, arg);
+        i += 1;
+      } else if (arg === "--dry-run") {
+        dryRun = true;
+      } else if (arg === "--json") {
+        json = true;
+      } else {
+        throw new Error(`Flag desconhecida para 'acp': ${arg}`);
+      }
+    }
+    return AcpServerOptionsSchema.parse({
+      command: "acp",
+      projectId,
+      dryRun,
       json,
     });
   }
@@ -1125,6 +1165,33 @@ export async function runCli(
       );
     }
     return report.regressionDetected ? 1 : 0;
+  }
+
+  if (parsed.command === "acp") {
+    const singleProcessPglite = !Boolean(env.DATABASE_URL?.trim());
+    if (deps.acpServer) {
+      return deps.acpServer({
+        projectId: parsed.projectId,
+        dryRun: parsed.dryRun,
+        singleProcessPglite,
+      });
+    }
+    const info = {
+      protocol: "acp",
+      transport: "stdio-jsonrpc",
+      projectId: parsed.projectId ?? null,
+      dryRun: parsed.dryRun,
+      singleProcessPglite,
+      ready: true,
+    };
+    if (parsed.json) {
+      stdout(JSON.stringify(info, null, 2));
+    } else {
+      stdout(
+        `[uzina acp] JSON-RPC stdio pronto (singleProcessPglite=${singleProcessPglite}, dryRun=${parsed.dryRun})`
+      );
+    }
+    return 0;
   }
 
   return 1;

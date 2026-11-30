@@ -4,6 +4,15 @@ Registro cronológico curto de cada fase ou slice concluído, decisões tomadas 
 
 ---
 
+## 2026-11-30 — Wave 4 Consolidada: Slices 49 e 50 (`feat/wave-4-slices-49-50-acp-channels-voice-multirepo-a2a`) ★ Plano Mestre v3 Completo
+
+* **Entregue:**
+  * **Slice 49 (ACP & Canais Self-Hosted):** `acp-channels.ts`, `acp-bridge.ts` (`@mastra/acp@0.4.5` com allowlist estrita e `onPermissionRequest` fail-closed), `channels-bridge.ts` (HMAC `timingSafeEqual` Slack/Telegram/Discord/Teams + replay guard + allowlist), rota `POST /api/agent-controllers/[id]/channels/[platform]/webhook` e CLI `uzina acp`.
+  * **Slice 50 (Voz STS Realtime, Multi-Repo, Speculative Branching & A2A v1.0):** `advanced-factory.ts`, `realtime-voice.ts` (`@mastra/voice-google-gemini-live@0.14.20` + `@mastra/voice-openai-realtime@0.14.10` + Cofre AES-256-GCM + fallback Slice 37 + `POST /api/voice/realtime/session`), `multirepo-orchestrator.ts` (worktrees + `SymbolLockManager` por repo), `speculative-branching.ts` (`copyThread` + cleanup do perdedor), e `a2a-bridge.ts` (Agent Cards assinados JWS + `GET /api/.well-known/[agentId]/agent-card.json` + `POST /api/a2a/[agentId]` persistido em `execution_events`).
+* **Marco:** Todos os 8 slices (**Slices 43–50**) do `docs/planos/plano-mestre-evolucao-agentes-v3-slices-43-50.md` foram implementados e verificados sob licença estrita Apache 2.0 (`check-no-ee` = `0`).
+
+---
+
 ## 2026-11-28 — Wave 3 Consolidada: Slices 46, 47 e 48 (`feat/wave-3-slices-46-47-48-observability-proxy-supervisor`)
 
 * **Entregue:**
