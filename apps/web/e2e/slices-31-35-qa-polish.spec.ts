@@ -131,19 +131,19 @@ test.describe("Slice 35 — QA Real & Estados Populados (Desktop + Mobile 390px)
     expect(desktopWidth).toBeGreaterThan(tabletWidth);
     expect(tabletWidth).toBeGreaterThan(mobileWidth);
 
-    // 3. FinOps: Empty state de Economia por Técnica + Busca/Filtro em 16 Skills + Mobile 390px
+    // 3. FinOps: Empty state de Economia por Técnica + Busca/Filtro em 17 Skills + Mobile 390px
     await page.goto("/app/finops");
     await expect(page.getByTestId("finops-by-technique-empty")).toBeVisible();
     await expect(page.getByTestId("skills-search-input")).toBeVisible();
     await expect(page.getByTestId("skills-filtered-count")).toContainText(
-      "Exibindo 16 de 16"
+      "Exibindo 17 de 17"
     );
     await page.getByTestId("skills-search-input").fill("stride");
     await expect(
       page.getByTestId("skill-item-threat-modeling-stride-fmea")
     ).toBeVisible();
     await expect(page.getByTestId("skills-filtered-count")).toContainText(
-      "Exibindo 1 de 16"
+      "Exibindo 1 de 17"
     );
     await page
       .getByTestId("skill-item-threat-modeling-stride-fmea")
