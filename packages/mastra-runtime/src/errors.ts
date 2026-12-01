@@ -4,6 +4,7 @@ export type WorkflowRuntimeErrorCode =
   | "DECISION_NOT_FOUND"
   | "DECISION_ALREADY_RESOLVED"
   | "WORKFLOW_ALREADY_RUNNING"
+  | "WORKFLOW_TIME_TRAVEL_CONFLICT"
   | "WORKFLOW_NOT_SUSPENDED"
   | "WORKFLOW_RUN_NOT_FOUND"
   | "INVALID_WORKFLOW_INPUT"
@@ -17,7 +18,8 @@ export type WorkflowRuntimeErrorCode =
   | "BUDGET_CAP_EXCEEDED"
   | "TOOL_POLICY_DENIED"
   | "INVALID_MODE_TRANSITION"
-  | "AGENCY_NO_RESPONSE";
+  | "AGENCY_NO_RESPONSE"
+  | "THREAD_LOCKED";
 
 export class WorkflowRuntimeError extends Error {
   readonly statusCode: number;

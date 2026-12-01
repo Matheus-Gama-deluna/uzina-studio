@@ -4,6 +4,40 @@ Registro cronológico curto de cada fase ou slice concluído, decisões tomadas 
 
 ---
 
+## 2026-12-01 — Consolidação & Integração na `main`: Slices 39–50
+
+* **Entregue & Integrado na `main`:**
+  * **Slices 39–42 (Pós-Auditoria & `/exec`):** correção do vazamento `part.thought` no STT Gemini, ruleset local SAST `uzina-sast-core.yaml`, digest verificado `node:22-slim`, `useActiveProjectId()` no QMD, superfície executiva `/exec` com barreira de domínio, Gemini TTS WAV 24kHz, Trivy offline cache e sidecar `docker-socket-proxy` + detecção WSL2 no `uzina doctor`.
+  * **Plano Mestre v3 — Waves 1–4 (Slices 43–50):** Paridade Builder (`AST_EDIT`, `StuckDetector` via `TripWire`, `ToolResultOffload`, `WorkingMemory` + `QmdReranker`), HITL `tool_call_approval` + `@mastra/mcp` + `@google/stitch-sdk` + `@mastra/agent-browser`, `@mastra/observability` + `EgressCredentialProxy` + `UzinaDockerSandbox` + Supervisor + `@mastra/editor` + Webhooks/Schedules + `uzina harness audit`, e `@mastra/acp` + Channels Self-Hosted + Voz STS Realtime + Multi-Repo Worktrees + Speculative Branching + A2A v1.0.
+  * **Ajuste E2E:** atualizado `apps/web/e2e/slices-31-35-qa-polish.spec.ts` para refletir as **17 skills** do catálogo após a adição de `stitch-prototyping-loop`.
+* **Evidências Reais Pré-Merge:**
+  * `node scripts/check-no-ee.mjs`: saída `0` (zero `@mastra/*-ee`).
+  * `node scripts/audit-tests.mjs`: **116 arquivos | 435 testes | 2 suprimidos | 0 violações**.
+  * `pnpm verify`: **34/34 tasks OK** (**1.050 testes unitários/integração passed | 1 skipped** `postgres-live.test.ts`).
+  * `pnpm test:e2e`: **9/9 passed** (`42.7s`).
+* **Próximo passo:** Abrir nova branch a partir da `main` para o **Slice 51 (Cockpit v3 — UI Operacional de HITL `tool_call_approval`, `timeTravel`, Integrações MCP/Canais/Webhooks/A2A, Voz Realtime & E2E das Waves 1–4)**.
+
+---
+
+## 2026-11-30 — Wave 4 Consolidada: Slices 49 e 50 (`feat/wave-4-slices-49-50-acp-channels-voice-multirepo-a2a`) ★ Plano Mestre v3 Completo
+
+* **Entregue:**
+  * **Slice 49 (ACP & Canais Self-Hosted):** `acp-channels.ts`, `acp-bridge.ts` (`@mastra/acp@0.4.5` com allowlist estrita e `onPermissionRequest` fail-closed), `channels-bridge.ts` (HMAC `timingSafeEqual` Slack/Telegram/Discord/Teams + replay guard + allowlist), rota `POST /api/agent-controllers/[id]/channels/[platform]/webhook` e CLI `uzina acp`.
+  * **Slice 50 (Voz STS Realtime, Multi-Repo, Speculative Branching & A2A v1.0):** `advanced-factory.ts`, `realtime-voice.ts` (`@mastra/voice-google-gemini-live@0.14.20` + `@mastra/voice-openai-realtime@0.14.10` + Cofre AES-256-GCM + fallback Slice 37 + `POST /api/voice/realtime/session`), `multirepo-orchestrator.ts` (worktrees + `SymbolLockManager` por repo), `speculative-branching.ts` (`copyThread` + cleanup do perdedor), e `a2a-bridge.ts` (Agent Cards assinados JWS + `GET /api/.well-known/[agentId]/agent-card.json` + `POST /api/a2a/[agentId]` persistido em `execution_events`).
+* **Marco:** Todos os 8 slices (**Slices 43–50**) do `docs/planos/plano-mestre-evolucao-agentes-v3-slices-43-50.md` foram implementados e verificados sob licença estrita Apache 2.0 (`check-no-ee` = `0`).
+
+---
+
+## 2026-11-28 — Wave 3 Consolidada: Slices 46, 47 e 48 (`feat/wave-3-slices-46-47-48-observability-proxy-supervisor`)
+
+* **Entregue:**
+  * **Slice 46 (Observability, CompositeStore & Trace-Driven Evals):** `MastraCompositeStore` opt-in (`MASTRA_TELEMETRY_DATABASE_URL`), `createUzinaObservabilityConfig` (`MastraStorageExporter` + `retainStorageExporterOnPlatform: true` + `SensitiveDataFilter`), `recordDecisionObservabilityFeedback`, `PIIDetector`/`SystemPromptScrubber`/`BatchPartsProcessor`/`TokenCostControl`/`ResponseCache` em `processors.ts` (preservando `[0..1]`), `captureFailureTraceToDatasetScoped`, `createUzinaTrajectoryScorer`, `runDurableDatasetExperiment` e `compareUzinaExperiments`, além de `GET /api/finops/traces/summary` e painel em `/app/finops`.
+  * **Slice 47 (Zero-Trust Credential Proxy, Docker Sandbox & Durable/TimeTravel):** `EgressCredentialProxy` em `127.0.0.1:0` com `timingSafeEqual` e anti-SSRF integrado ao `SdkOpenCodeTransport`, `UzinaDockerSandbox` + cache por `deliverableId` limpo no `stage_finalize` + `createUzinaDockerRepoTemplate` (BuildKit secrets sem `ARG`/`ENV`), `createDurableAgent` opt-in, `createSafeStopWhen`, `run.timeTravel()` com tratamento `WORKFLOW_TIME_TRAVEL_ALREADY_CLAIMED` (`409`) e `recoverActiveRunsOnBoot()`.
+  * **Slice 48 (Supervisor, Prompt Blocks, Factory Signals, Schedules & Harness Audit):** `createUzinaAgencySupervisor` com `enableResultReferences` e trava `assertNotSelfApproval`, `UzinaPromptBlocksManager` (`@mastra/editor@0.17.2` Apache-2.0 sem `/ee`), `WebhookSignalProvider`/`TaskSignalProvider` + `evaluateTriageRules` + `POST /api/webhooks/factory` (HMAC-SHA256 + anti-replay), `registerUzinaMaintenanceSchedules`, `backgroundTasks` nativo e `runUzinaHarnessAudit` + CLI `uzina harness audit`.
+* **Próximo passo:** Recomendar `/compact` e executar a **Wave 4 Consolidada (Slices 49 + 50)** (`@mastra/acp`, `AgentController.channels`, Voz STS Realtime, Multi-Repo Worktrees, Speculative Branching e A2A v1.0).
+
+---
+
 ## 2026-11-21 — Fase 0: Bootstrap, Governança e Dossiê do Slice 0
 
 * **Identidade travada:** Produto **Uzina Studio**, namespace `@uzina/*`, CLI `uzina`, pasta `.uzina/`, variável `UZINA_DATA_DIR` (ADR-001).
@@ -527,3 +561,38 @@ Registro cronológico curto de cada fase ou slice concluído, decisões tomadas 
   * `test-critic` (`flash`), `appsec-auditor` (`flash`, todos achados HIGH/MEDIUM/LOW corrigidos) e `factory-verifier` (`inherit`): **PASS**.
 * **Documentação & Integração em `main`:**
   * Atualizados `README.md` (estado completo Slices 0–38), `.env.example` (variáveis VPS/HTTPS/VAPID), `.uzina/steering.md`, `docs/status/ROADMAP_STATUS.md`, `.uzina/slices-checklist.md` e `docs/status/PROGRESS_LOG.md`, com merge integrado na branch `main`.
+
+
+---
+
+## 2026-11-26 — Slices 39–42: Estabilização Pós-Auditoria, Superfície Executiva `/exec`, Voz Neural Gemini TTS & Sidecar (`feat/slices-39-42-post-audit-evolution`)
+
+* **Entregue (Pós-Auditoria Integral — [dossiê](docs/slices/slices-39-42-post-audit-evolution.md)):**
+  * **Slice 39 (Correção dos 4 P1s + Polimentos P2 UI/UX):** `voice-client.ts` (`thinkingBudget: 0` + filtro `part.thought !== true` no Gemini STT), `packages/security-engine/rules/uzina-sast-core.yaml` + `--no-git-ignore --config` + `/*turbopackIgnore: true*/` em `adapters.ts` + copy no `Dockerfile` (detectando 3/3 vulnerabilidades LegacyPay no `uzina-studio:verify`), `DEFAULT_DOCKER_WORKSPACE_IMAGE` atualizado para digest real (`sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb`), `memories-manager.tsx` enviando `useActiveProjectId()` no QMD, e polimentos `90/10` (`finops-dashboard.tsx`, `agent-effectiveness-panel.tsx`, `mobile-settings-panel.tsx`, `cockpit-shell.tsx`).
+  * **Slice 40 (Superfície Executiva `/exec` Dedicada):** `packages/contracts/src/executive.ts`, rota multi-tenant `GET /api/exec/overview` com Barreira de Domínio (zero `worktreePath`, `branchName`, SARIF bruto ou tokens), `ExecutiveCockpit` (`max-w-[1040px]`, PRD vivo `prd_vision`, timeline, `<iframe sandbox="">` e aprovação 1-toque) + navegação `/exec` em `cockpit-shell.tsx` e `command-palette.tsx`.
+  * **Slice 41 (Gemini Neural TTS & Trivy Air-Gapped):** `wrapPcm16MonoToWav` (RIFF/WAVE 44B, 24kHz mono) + `synthesizeSpeechWithVault` nativo para `google` (`gemini-2.5-flash-preview-tts` via `x-goog-api-key`) e `buildTrivyFsArgs` (`--cache-dir`, `--skip-db-update`, `--offline-scan`) + `/data/trivy-cache` no `Dockerfile`.
+  * **Slice 42 (Proxy Docker Restrito & `uzina doctor` WSL2):** `validateDockerHostEndpoint` e validação pré-spawn em `docker-workspace.ts`, serviço opcional `docker-proxy` (`profiles: ["sandbox"]`, `tecnativa/docker-socket-proxy:0.3`, `internal: true`) em `docker-compose.vps.yml` e detecção automática de Docker via WSL2 no `uzina doctor`.
+* **Validação Final Real:**
+  * `node scripts/check-no-ee.mjs`: `0`.
+  * `node scripts/audit-tests.mjs`: **107 arquivos, 378 testes, 2 suprimidos, 0 violações**.
+  * `pnpm verify`: **34/34 tasks OK**, **0 warnings Turbopack**.
+  * `pnpm test:e2e`: **9 passed (39.9s)** (`sim-arc1` 2/2, `sim-arc2` 1/1 clicando botão real QMD, `slice40` 1/1, `slices-31-35` 2/2, `slices-36-38` 1/1, `smoke` 2/2).
+  * Re-simulação Visual Ao Vivo (`visual-audit-probe.mjs`): **12/12 rotas** (`/exec` incluída) com `accentCtaCount <= 1` (`0` ou `1`), `overflowX === false` nos 3 viewports (`1440×900`, `768×1024`, `390×844`) e `0` erros de console/HTTP; `docker compose -f docker-compose.yml -f docker-compose.vps.yml --profile sandbox config -q` aprovado (`exit 0`).
+
+---
+
+## 2026-11-28 — Wave 1 (Slices 43 + 44): Paridade do Builder, Context Engineering & Memória Avançada (`feat/wave-1-slices-43-44-builder-parity-context-memory`)
+
+* **Entregue ([dossiê](docs/slices/slices-43-44-builder-parity-context-memory.md)):**
+  * **Slice 43:** `HarnessRuntimeOptionsSchema` em `packages/contracts/src/finops.ts`, `createUzinaStuckDetectorProcessor` (`TripWire` retry `true`/`false`), `resolveFallbackChainForRole`, `buildCacheableSystemInstructions` (Anthropic `ephemeral` cache), `UzinaVaultModelGateway`, `AST_EDIT` (`@ast-grep/napi`), `requireReadBeforeWrite`, `maxProcessorRetries: 3`, `prepareStep`, `structuredOutput` e extração de `cacheReadTokens` em `workspace-adapter.ts`.
+  * **Slice 44:** `packages/mastra-runtime/src/tool-offload-processor.ts` (`offloadToolResultPayload` + `.uzina/scratch/` + `.git/info/exclude` + `ToolCallFilter`), `UnicodeNormalizer` + `splitToolsForProgressiveDisclosure` em `processors.ts`, `skillResultRedactor` + `activateAfterIdle` + `mergeUzinaWorkingMemoryScoped` + `createReadOnlyAuditorMemory` + `copyThreadForForkedSubagent` em `memory-runtime.ts`, subagentes governados + `createUzinaThreadLock` (`409 THREAD_LOCKED`) em `controller.ts` e `QmdReranker` top-20 em `qmd.ts`.
+* **Validação:** `wave1-slices-43-44` (`16/16 passed`), `node scripts/check-no-ee.mjs` (`0`), `pnpm verify` (`34/34 OK`), `test-critic` (`flash`) e `factory-verifier` (`inherit`).
+
+---
+
+## 2026-11-28 — Wave 2 (Slice 45): HITL Native Approval, `@mastra/mcp`, `@mastra/ai-sdk`, `@google/stitch-sdk` & `@mastra/agent-browser` (`feat/wave-2-slice-45-hitl-mcp-stitch-browser`)
+
+* **Entregue ([dossiê](docs/slices/slice-45-hitl-mcp-stitch-streaming-browser.md)):**
+  * **Sub-bloco 45.1:** `mcp-config.ts`, `mcp_servers` + migração `0015_workable_may_parker.sql`, `encryptScopedSecret`/`decryptScopedSecret`, `mcp-gateway.ts` (`MCPClient`, `MCPServer` read-only Apache 2.0 sem `fga`, `handleUzinaMcpJsonRpcRequest`), `controller.ts` (`resolveUzinaToolCategory`, `AgentBrowser`, `onBeforeAgentEnd`, `respondToSessionToolApprovalScoped`), `workspace-adapter.ts` (`policyAction === "ask"` → `tool_call_approval`) e `service.ts` (`resolveDecision` para aprovações interativas).
+  * **Sub-bloco 45.2:** `stitch-client.ts` (`@google/stitch-sdk@0.3.5`, fallback LLM resiliente, PNG em `${UZINA_DATA_DIR}/uploads/prototypes/`), suporte `google_stitch` no Cofre AES-256-GCM (`llm-client.ts`, `providers-manager.tsx`), `prototypes.ts` + 4 tools `ux_designer` + skill `stitch-prototyping-loop/SKILL.md`, `withSseHeartbeat` (`@mastra/ai-sdk@1.12.1`) em `/api/agency/chat/stream`, rotas `/api/mcp`, `/api/projects/[id]/mcp`, `/api/prototypes/[id]/image`, `stitch-prototypes-panel.tsx`, `runAgentBrowserVisualEvidence` (`@mastra/agent-browser@0.7.0`) e probe opcional no `uzina doctor`.
+* **Validação:** `node scripts/check-no-ee.mjs` (`0`), `pnpm verify` completo, `test-critic` (`flash`), `appsec-auditor` (`flash`) e `factory-verifier` (`inherit`).

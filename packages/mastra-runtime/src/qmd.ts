@@ -434,12 +434,27 @@ async function ensureMissingMemoryChunksIndexed(
   }
 }
 
+export interface QmdRerankCandidate {
+  id: string;
+  text: string;
+  rrfScore: number;
+}
+
+export type QmdReranker = (
+  query: string,
+  candidates: QmdRerankCandidate[]
+) => Promise<Array<{ id: string; score: number }>>;
+
+const SEARCH_QMD_RERANK_TOP_K = 20;
+
 export async function searchQmdScoped(
   db: UzinaDb,
   params: {
     organizationId: string;
     request: QmdSearchRequest;
     provider?: EmbeddingProvider;
+    enableRerank?: boolean;
+    reranker?: QmdReranker;
   }
 ): Promise<QmdSearchResponse> {
   const parsed = QmdSearchRequestSchema.parse(params.request);
@@ -583,7 +598,36 @@ export async function searchQmdScoped(
         : reciprocalRankFusion([bm25List, vectorList]);
 
   const byId = new Map(candidates.map((c) => [c.id, c]));
-  const hits = ranked.slice(0, parsed.limit).map((item) => {
+
+  let finalOrder = ranked;
+  if (params.enableRerank && params.reranker && ranked.length > 1) {
+    const topCandidates = ranked.slice(0, SEARCH_QMD_RERANK_TOP_K).map((item) => {
+      const row = byId.get(item.id)!;
+      return {
+        id: row.id,
+        text: `${row.headingPath}\n${row.content}`,
+        rrfScore: item.rrf,
+      };
+    });
+    try {
+      const reranked = await params.reranker(parsed.query, topCandidates);
+      const rerankScoreById = new Map(reranked.map((r) => [r.id, r.score]));
+      const rerankedHead = [...ranked.slice(0, SEARCH_QMD_RERANK_TOP_K)].sort(
+        (a, b) =>
+          (rerankScoreById.get(b.id) ?? -Infinity) -
+          (rerankScoreById.get(a.id) ?? -Infinity)
+      );
+      finalOrder = [
+        ...rerankedHead,
+        ...ranked.slice(SEARCH_QMD_RERANK_TOP_K),
+      ];
+    } catch {
+      // Fallback gracioso para a ordem RRF original se o reranker falhar.
+      finalOrder = ranked;
+    }
+  }
+
+  const hits = finalOrder.slice(0, parsed.limit).map((item) => {
     const row = byId.get(item.id)!;
     return {
       id: row.id,

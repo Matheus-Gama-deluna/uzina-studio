@@ -71,17 +71,17 @@ describe("Slice 34 — Skills Lock (SHA-256) & Mutation/PBT Core", () => {
   });
 
   describe("skills-lock.json: geração, persistência e verificação de adulteração", () => {
-    test("gera manifesto SHA-256 determinístico para as 16 skills reais e valida integridade", () => {
+    test("gera manifesto SHA-256 determinístico para as 17 skills reais e valida integridade", () => {
       const manifest = generateSkillsLockManifest();
       expect(manifest.lockVersion).toBe(1);
-      expect(manifest.skills).toHaveLength(16);
+      expect(manifest.skills).toHaveLength(17);
       expect(manifest.skills.every((s) => s.verified && s.enabled)).toBe(true);
 
       const check = verifySkillsLockManifest(manifest, {
         requireAllDiskSkillsLocked: true,
       });
       expect(check.valid).toBe(true);
-      expect(check.checkedCount).toBe(16);
+      expect(check.checkedCount).toBe(17);
       expect(check.issues).toHaveLength(0);
     });
 

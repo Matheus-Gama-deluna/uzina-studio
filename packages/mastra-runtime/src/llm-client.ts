@@ -1,7 +1,9 @@
 import {
+  DEFAULT_GOOGLE_STITCH_BASE_URL,
   TestProviderConnectionRequestSchema,
   TestProviderConnectionResponseSchema,
   isAllowedGitHubApiBaseUrl,
+  isAllowedStitchApiBaseUrl,
   isPrivateOrLoopbackUrl,
   type AgencyAgentRole,
   type AgentRole,
@@ -25,6 +27,7 @@ export const DEFAULT_PROVIDER_BASE_URLS: Record<ProviderType, string> = {
   omniroute: "http://localhost:8080/v1",
   ollama: "http://127.0.0.1:11434",
   github_pat: "https://api.github.com",
+  google_stitch: DEFAULT_GOOGLE_STITCH_BASE_URL,
 };
 
 export const DEFAULT_PROVIDER_MODELS: Record<
@@ -54,6 +57,10 @@ export const DEFAULT_PROVIDER_MODELS: Record<
   github_pat: {
     tier3: "github-rest-v3",
     tier2: "github-rest-v3",
+  },
+  google_stitch: {
+    tier3: "GEMINI_3_PRO",
+    tier2: "GEMINI_3_FLASH",
   },
 };
 
@@ -166,6 +173,97 @@ export async function callProviderLlmApi(params: {
       error:
         "Provedores cloud (Google/Anthropic) não podem apontar para endereços privados ou loopback.",
     };
+  }
+  if (params.providerType === "google_stitch") {
+    if (!isAllowedStitchApiBaseUrl(baseUrl)) {
+      return {
+        ok: false,
+        providerType: params.providerType,
+        modelId: "GEMINI_3_FLASH",
+        latencyMs: 0,
+        text: null,
+        error:
+          "Google Stitch aceita exclusivamente https://stitch.googleapis.com/mcp como Base URL.",
+      };
+    }
+    const stitchKey = params.apiKey?.trim();
+    if (!stitchKey) {
+      return {
+        ok: false,
+        providerType: params.providerType,
+        modelId: "GEMINI_3_FLASH",
+        latencyMs: 0,
+        text: null,
+        error: "Chave de API do Google Stitch ausente para verificação.",
+      };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? 10_000);
+    try {
+      const res = await fetchFn(baseUrl, {
+        method: "POST",
+        redirect: "error",
+        headers: {
+          "content-type": "application/json",
+          "X-Goog-Api-Key": stitchKey,
+          "User-Agent": "Uzina-Studio",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "uzina-studio", version: "1.0.0" },
+          },
+        }),
+        signal: controller.signal,
+      });
+      if (res.status === 401 || res.status === 403) {
+        return {
+          ok: false,
+          providerType: params.providerType,
+          modelId: params.modelId?.trim() || "GEMINI_3_FLASH",
+          latencyMs: Date.now() - startedAt,
+          text: null,
+          error: `Google Stitch rejeitou a credencial (HTTP ${res.status}).`,
+        };
+      }
+      if (!res.ok) {
+        return {
+          ok: false,
+          providerType: params.providerType,
+          modelId: params.modelId?.trim() || "GEMINI_3_FLASH",
+          latencyMs: Date.now() - startedAt,
+          text: null,
+          error: `Google Stitch retornou HTTP ${res.status}.`,
+        };
+      }
+      return {
+        ok: true,
+        providerType: params.providerType,
+        modelId: params.modelId?.trim() || "GEMINI_3_FLASH",
+        latencyMs: Date.now() - startedAt,
+        text: "Google Stitch MCP autenticado.",
+        error: null,
+      };
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Falha de rede ao verificar Google Stitch.";
+      return {
+        ok: false,
+        providerType: params.providerType,
+        modelId: params.modelId?.trim() || "GEMINI_3_FLASH",
+        latencyMs: Date.now() - startedAt,
+        text: null,
+        error: redactSensitiveText(msg, [stitchKey]).slice(0, 380),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
   }
   if (params.providerType === "github_pat") {
     if (!isAllowedGitHubApiBaseUrl(baseUrl)) {
@@ -743,6 +841,7 @@ export async function invokeOrganizationLlmForAgentScoped(
   const primary = profiles.find(
     (p) =>
       p.providerType !== "github_pat" &&
+      p.providerType !== "google_stitch" &&
       (Boolean(p.encryptedApiKey) || p.providerType === "ollama")
   );
 

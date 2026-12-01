@@ -1,9 +1,15 @@
+import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { Agent, type ToolsInput } from "@mastra/core/agent";
+import { createDurableAgent } from "@mastra/core/agent/durable";
 import type { MastraModelConfig } from "@mastra/core/llm";
 import { RequestContext } from "@mastra/core/request-context";
+import {
+  UzinaDockerSandbox,
+  getOrCreateCachedUzinaDockerSandbox,
+} from "./docker-workspace-sandbox.js";
 import { createTool } from "@mastra/core/tools";
 import {
   LocalFilesystem,
@@ -24,21 +30,25 @@ import {
   MigrationSafetyReportSchema,
   OpenCodeSessionResultSchema,
   ScopedCheckResultSchema,
+  ToolCallApprovalPayloadSchema,
   ToolCallTracePayloadSchema,
   type CodingExecutorMode,
   type MigrationSafetyReport,
   type OpenCodeRunSessionOptionsInput,
   type ScopedCheckDiagnostic,
   type ScopedCheckResult,
+  type StuckAlertV2Extension,
+  type ToolCallApprovalPayload,
   type ToolPoliciesMap,
   type WorkspaceKind,
 } from "@uzina/contracts";
 import {
+  StuckDetector,
   assertPathInsideWorkspace,
   redactSensitiveText,
   validateMigrationSafety,
 } from "@uzina/core";
-import type { UzinaDb } from "@uzina/db";
+import { decisions, type UzinaDb } from "@uzina/db";
 import {
   OpenCodeRunner,
   type RunSessionExtraOptions,
@@ -55,9 +65,12 @@ import {
   createSecretRedactionProcessor,
   createUzinaAgentsMdInjector,
   createUzinaErrorProcessors,
+  createUzinaInputProcessors,
   createUzinaSkillsContext,
+  createUzinaStuckDetectorProcessor,
   isSensitiveWorkspaceFile,
 } from "./processors.js";
+import { createUzinaToolResultOffloadProcessor } from "./tool-offload-processor.js";
 
 function normalizeTrackerKey(targetPath: string, root: string): string {
   const abs = path.isAbsolute(targetPath)
@@ -795,6 +808,9 @@ export interface CodingAdapterExecutionOptions<
   lockedReadOnlyPaths?: readonly string[];
   scopedMicroLoopTimeoutMs?: number;
   scopedSubprocessRunner?: ScopedSubprocessRunner;
+  onToolApprovalRequired?: (
+    payload: ToolCallApprovalPayload
+  ) => Promise<{ approved: boolean; reason?: string; decisionId?: string }>;
 }
 
 export interface CodingExecutorAdapter {
@@ -868,6 +884,22 @@ export class OpenCodeExecutorAdapter implements CodingExecutorAdapter {
   }
 }
 
+/**
+ * Gotcha #8: erro dentro de stopWhen rejeita fullStream sem emitir finish/error.
+ * Encapsula qualquer predicado stopWhen em try/catch defensivo.
+ */
+export function createSafeStopWhen<TInput>(
+  predicate: (ctx: TInput) => boolean
+): (ctx: TInput) => boolean {
+  return (ctx: TInput) => {
+    try {
+      return Boolean(predicate(ctx));
+    } catch {
+      return false;
+    }
+  };
+}
+
 export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
   readonly mode: CodingExecutorMode = "mastra_coding_agent";
 
@@ -875,6 +907,8 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
     private readonly deps: {
       masterKey?: Buffer;
       fallbackOpenCodeAdapter?: OpenCodeExecutorAdapter;
+      useUzinaDockerSandbox?: boolean;
+      durableBuilderEnabled?: boolean;
     }
   ) {}
 
@@ -883,6 +917,7 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
   ): Promise<RunSessionOutput<TSchema>> {
     if (
       options.workspaceKind === "docker" &&
+      !this.deps.useUzinaDockerSandbox &&
       this.deps.fallbackOpenCodeAdapter
     ) {
       return this.deps.fallbackOpenCodeAdapter.runSession(options);
@@ -992,7 +1027,7 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
         ? options.toolPolicies?.[policyClass]
         : undefined;
 
-      if (policyAction === "deny" || policyAction === "ask") {
+      if (policyAction === "deny") {
         const denyMsg = `Execução bloqueada pela política granular '${policyClass}=${policyAction}'.`;
         if (options.db && options.deliverableId) {
           const targetPath = resolveTargetPathPreview(ctx.input);
@@ -1009,6 +1044,75 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
           proceed: false as const,
           output: { error: denyMsg },
         };
+      }
+
+      if (policyAction === "ask" && policyClass) {
+        const toolCallId = crypto.randomUUID();
+        const rawSummary = JSON.stringify(ctx.input ?? {}).slice(0, 900);
+        const approvalPayload = ToolCallApprovalPayloadSchema.parse({
+          toolCallId,
+          toolName: ctx.workspaceToolName,
+          category: isWriteOp ? "edit" : "read",
+          sanitizedArgsSummary: redactSensitiveText(rawSummary, knownSecrets),
+          policyClass,
+        });
+
+        if (options.onToolApprovalRequired) {
+          const resolution = await options.onToolApprovalRequired(approvalPayload);
+          if (!resolution.approved) {
+            return {
+              proceed: false as const,
+              output: {
+                suspended: false,
+                approvalRequired: true,
+                decisionId: resolution.decisionId ?? null,
+                error:
+                  resolution.reason ??
+                  `Execução de '${ctx.workspaceToolName}' recusada pelo operador.`,
+              },
+            };
+          }
+        } else {
+          let createdDecisionId: string | null = null;
+          if (options.db && options.deliverableId) {
+            createdDecisionId = crypto.randomUUID();
+            await options.db
+              .insert(decisions)
+              .values({
+                id: createdDecisionId,
+                deliverableId: options.deliverableId,
+                mastraStepId: "tool_call_approval",
+                decisionType: "tool_call_approval",
+                summary: `Aprovação humana solicitada para '${ctx.workspaceToolName}' (${policyClass}=ask).`,
+                payloadJson: approvalPayload,
+                status: "pending",
+              })
+              .catch(() => {
+                createdDecisionId = null;
+              });
+
+            const targetPath = resolveTargetPathPreview(ctx.input);
+            await emitToolTrace({
+              phase: "result",
+              toolName: ctx.workspaceToolName,
+              ...(targetPath ? { targetPath } : {}),
+              durationMs: 0,
+              status: "error",
+              summary: `Suspenso aguardando aprovação humana (${createdDecisionId ?? toolCallId}).`,
+            });
+          }
+
+          return {
+            proceed: false as const,
+            output: {
+              suspended: true,
+              approvalRequired: true,
+              decisionId: createdDecisionId,
+              toolCallId,
+              error: `Ação '${ctx.workspaceToolName}' suspensa aguardando aprovação humana na Caixa de Decisões.`,
+            },
+          };
+        }
       }
 
       if (ctx.workspaceToolName === WORKSPACE_TOOLS.FILESYSTEM.READ_FILE) {
@@ -1122,16 +1226,43 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
       });
     };
 
+    const dockerSandbox =
+      options.workspaceKind === "docker" && this.deps.useUzinaDockerSandbox
+        ? getOrCreateCachedUzinaDockerSandbox(
+            options.deliverableId ?? workspaceRoot,
+            () =>
+              new UzinaDockerSandbox({
+                id: `uzina-docker-${options.deliverableId ?? options.role}`,
+                workspacePath: workspaceRoot,
+                sandboxCacheKey: options.deliverableId ?? workspaceRoot,
+              })
+          )
+        : undefined;
+
     const workspace = new Workspace({
       id: `uzina-ws-${options.role}`,
       filesystem: fsProvider,
+      ...(dockerSandbox ? { sandbox: dockerSandbox } : {}),
       tools: {
         hooks: {
           beforeToolCall: beforeToolHook,
           afterToolCall: afterToolHook,
         },
+        [WORKSPACE_TOOLS.FILESYSTEM.WRITE_FILE]: {
+          enabled: options.mode !== "plan",
+          requireReadBeforeWrite: true,
+        },
+        [WORKSPACE_TOOLS.FILESYSTEM.EDIT_FILE]: {
+          enabled: options.mode !== "plan",
+          requireReadBeforeWrite: true,
+        },
         [WORKSPACE_TOOLS.FILESYSTEM.APPLY_PATCH]: {
           enabled: options.mode !== "plan",
+          requireReadBeforeWrite: true,
+        },
+        [WORKSPACE_TOOLS.FILESYSTEM.AST_EDIT]: {
+          enabled: options.mode !== "plan",
+          requireReadBeforeWrite: true,
         },
         [WORKSPACE_TOOLS.SANDBOX.EXECUTE_COMMAND]: { enabled: false },
         [WORKSPACE_TOOLS.SANDBOX.GET_PROCESS_OUTPUT]: { enabled: false },
@@ -1182,8 +1313,21 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
         .filter(Boolean)
         .join("\n\n");
 
+      const stuckDetector = new StuckDetector();
+      let detectedStuckAlert: StuckAlertV2Extension | null = null;
+
       const outputProcessors = [
         createSecretRedactionProcessor({ knownSecrets }),
+        createUzinaToolResultOffloadProcessor({
+          workspaceRoot,
+          knownSecrets,
+        }),
+        createUzinaStuckDetectorProcessor({
+          detector: stuckDetector,
+          onAlert: (alert) => {
+            detectedStuckAlert = alert;
+          },
+        }),
         ...(db && options.projectId && options.budgetCapUsd
           ? [
               createBudgetGuardProcessor({
@@ -1215,35 +1359,91 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
               runSubprocess: options.scopedSubprocessRunner,
             });
 
-      const agent = new Agent({
+      const baseAgent = new Agent({
         id: `uzina_workspace_executor_${options.role}`,
         name: `Uzina Workspace ${options.role}`,
         instructions: systemInstructions,
         model: resolvedModel,
         workspace,
         ...(microLoopTools ? { tools: microLoopTools } : {}),
+        maxProcessorRetries: 3,
         inputProcessors: [
-          createSecretRedactionProcessor({ knownSecrets }),
+          ...createUzinaInputProcessors({
+            knownSecrets,
+            enableUnicodeNormalizer: true,
+            enableTransientToolCallFilter: true,
+          }),
           createUzinaAgentsMdInjector({ workspaceRoot }),
         ],
         outputProcessors,
         errorProcessors: createUzinaErrorProcessors(),
       });
 
+      const durableEnabled =
+        this.deps.durableBuilderEnabled ||
+        process.env.UZINA_DURABLE_BUILDER === "true";
+
       const rc = new RequestContext();
       rc.set("workspaceRoot", workspaceRoot);
 
-      const genResult = await agent.generate(
-        redactSensitiveText(options.prompt, knownSecrets),
-        {
-          requestContext: rc,
-          maxSteps: options.maxSteps ?? 12,
-          abortSignal: internalAbort.signal,
-        }
-      );
+      const promptInput = redactSensitiveText(options.prompt, knownSecrets);
+      const baseGenerateOptions = {
+        requestContext: rc,
+        maxSteps: options.maxSteps ?? 12,
+        abortSignal: internalAbort.signal,
+        eagerToolExecution: true,
+        prepareStep: () => {
+          const strike = stuckDetector.getStrikeStatus();
+          if (strike.requiresRootCauseHypothesis && strike.directiveMessage) {
+            return {
+              systemMessages: [
+                {
+                  role: "system" as const,
+                  content: `${systemInstructions}\n\n[STUCK_GUARD]: ${strike.directiveMessage}`,
+                },
+              ],
+            };
+          }
+          return undefined;
+        },
+      };
 
-      let structuredOutput: unknown = undefined;
-      if (options.outputSchema && genResult.text) {
+      const runGenerate = async (withStructuredOutput: boolean) => {
+        if (withStructuredOutput && options.outputSchema) {
+          return baseAgent.generate(promptInput, {
+            ...baseGenerateOptions,
+            structuredOutput: {
+              schema: options.outputSchema,
+              jsonPromptInjection: true,
+            },
+          });
+        }
+        if (durableEnabled) {
+          const durableAgent = createDurableAgent({ agent: baseAgent });
+          return durableAgent.generate(promptInput, baseGenerateOptions);
+        }
+        return baseAgent.generate(promptInput, baseGenerateOptions);
+      };
+
+      let genResult: Awaited<ReturnType<typeof baseAgent.generate>>;
+      if (options.outputSchema) {
+        try {
+          genResult = await runGenerate(true);
+        } catch (structuredErr) {
+          const errId = (structuredErr as { id?: string } | null)?.id;
+          if (errId === "STRUCTURED_OUTPUT_SCHEMA_VALIDATION_FAILED") {
+            genResult = await runGenerate(false);
+          } else {
+            throw structuredErr;
+          }
+        }
+      } else {
+        genResult = await runGenerate(false);
+      }
+
+      let structuredOutput: unknown =
+        (genResult as { object?: unknown }).object ?? undefined;
+      if (structuredOutput === undefined && options.outputSchema && genResult.text) {
         try {
           const fencedMatch = /```(?:json)?\s*(\{[\s\S]*?\})\s*```/i.exec(
             genResult.text
@@ -1259,6 +1459,19 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
       }
 
       const usage = genResult.totalUsage ?? genResult.usage;
+      const usageExtra = usage as
+        | {
+            cacheReadTokens?: number;
+            cachedInputTokens?: number;
+            cacheReadInputTokens?: number;
+          }
+        | undefined;
+      const cacheReadTokens =
+        usageExtra?.cacheReadTokens ??
+        usageExtra?.cachedInputTokens ??
+        usageExtra?.cacheReadInputTokens ??
+        0;
+
       return OpenCodeSessionResultSchema.parse({
         sessionId: `ws-${Date.now()}`,
         status: budgetExceeded
@@ -1271,13 +1484,13 @@ export class MastraWorkspaceExecutorAdapter implements CodingExecutorAdapter {
         lockedModelId: modelIdLabel,
         finalText: redactSensitiveText(genResult.text ?? "", knownSecrets),
         structuredOutput,
-        stuckAlert: null,
+        stuckAlert: detectedStuckAlert,
         touchedFiles: Array.from(touchedFilesSet),
         commandsExecuted: [],
         tokenUsage: {
           inputTokens: usage?.inputTokens ?? 0,
           outputTokens: usage?.outputTokens ?? 0,
-          cacheReadTokens: 0,
+          cacheReadTokens,
         },
         turns: genResult.steps?.length ?? 1,
         durationMs: Date.now() - startedAt,

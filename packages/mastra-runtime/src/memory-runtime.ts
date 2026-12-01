@@ -1,4 +1,5 @@
-import { Memory } from "@mastra/memory";
+import { Memory, deepMergeWorkingMemory } from "@mastra/memory";
+import { skillResultRedactor } from "@mastra/memory/hooks";
 import type { MastraDBMessage } from "@mastra/core/agent";
 import type { MastraModelConfig } from "@mastra/core/llm";
 import { z } from "zod";
@@ -79,8 +80,11 @@ export interface CreateUzinaMemoryOptions {
   databaseUrl?: string;
   db: UzinaDb;
   masterKey?: Buffer | string | null;
+  workingMemorySchema?: z.ZodTypeAny;
   observationalMemoryEnabled?: boolean;
   workingMemoryEnabled?: boolean;
+  readOnly?: boolean;
+  activateAfterIdleSeconds?: number;
   bufferTokens?: number | false;
   observationMessageTokens?: number;
   observationTokens?: number;
@@ -112,19 +116,21 @@ export async function createUzinaMemory(
   const memory = new Memory({
     storage,
     options: {
+      ...(options.readOnly ? { readOnly: true } : {}),
       lastMessages: 24,
       ...(options.workingMemoryEnabled !== false
         ? {
             workingMemory: {
               enabled: true,
               scope: "resource" as const,
-              schema: AgencyWorkingMemorySchema,
+              schema: options.workingMemorySchema ?? AgencyWorkingMemorySchema,
             },
           }
         : {}),
       observationalMemory: omEnabled
         ? {
             enabled: true,
+            activateAfterIdle: options.activateAfterIdleSeconds ?? 900,
             canUseProvider: (providerId, { requestContext }) => {
               const avail = requestContext?.get("availableProviders");
               if (avail instanceof Set) {
@@ -171,8 +177,16 @@ export async function createUzinaMemory(
                       masterKey: options.masterKey,
                     })
                   : [];
+                const skillRedactor = skillResultRedactor();
+                const skillTransformed = await skillRedactor({
+                  messages,
+                  resourceId,
+                } as Parameters<typeof skillRedactor>[0]);
+                const targetMessages =
+                  (skillTransformed as { messages?: MastraDBMessage[] } | undefined)
+                    ?.messages ?? messages;
                 return {
-                  messages: messages.map((m) =>
+                  messages: targetMessages.map((m) =>
                     redactMastraDbMessage(m, secrets)
                   ),
                 };
@@ -537,3 +551,118 @@ export async function getAgencyThreadMessagesScoped(
   const res = await listAgencyThreadsScoped(db, params);
   return res.messages;
 }
+
+/**
+ * Instancia uma memória em modo estritamente `readOnly: true` para subagentes auditores
+ * (ex.: Verifier / Security Reviewer), impedindo persistência acidental na thread pai.
+ */
+export async function createReadOnlyAuditorMemory(options: {
+  db: UzinaDb;
+  dataDir?: string;
+  databaseUrl?: string;
+  masterKey?: Buffer | string | null;
+  workingMemorySchema?: z.ZodTypeAny;
+  enableObservationalMemory?: boolean;
+}) {
+  const base = await createUzinaMemory({
+    db: options.db,
+    dataDir: options.dataDir,
+    databaseUrl: options.databaseUrl,
+    masterKey: options.masterKey,
+    workingMemorySchema: options.workingMemorySchema,
+    observationalMemoryEnabled: options.enableObservationalMemory ?? false,
+  });
+
+  const readOnlyMemory = new Memory({
+    storage: base.storage,
+    options: {
+      readOnly: true,
+      lastMessages: 20,
+      semanticRecall: false,
+      observationalMemory: false,
+      workingMemory: {
+        enabled: true,
+        scope: "resource",
+        schema: options.workingMemorySchema ?? AgencyWorkingMemorySchema,
+      },
+    },
+  });
+
+  return {
+    memory: readOnlyMemory,
+    storage: base.storage,
+    settle: base.settle,
+  };
+}
+
+/**
+ * Atualiza a Working Memory de forma atômica usando `memory.mergeWorkingMemory()`
+ * (concorrência segura entre subagentes/workers no mesmo `resourceId`).
+ */
+export async function mergeUzinaWorkingMemoryScoped(
+  memory: Memory,
+  params: {
+    threadId: string;
+    resourceId: string;
+    workingMemory: Record<string, unknown>;
+  }
+): Promise<{ atomic: boolean }> {
+  const supportsAtomic = await memory
+    .supportsAtomicWorkingMemoryMerge()
+    .catch(() => false);
+  if (supportsAtomic) {
+    await memory.mergeWorkingMemory({
+      threadId: params.threadId,
+      resourceId: params.resourceId,
+      workingMemory: params.workingMemory,
+    });
+    return { atomic: true };
+  }
+
+  const existingRaw = await memory.getWorkingMemory({
+    threadId: params.threadId,
+    resourceId: params.resourceId,
+  });
+  let existingObj: Record<string, unknown> = {};
+  if (existingRaw) {
+    try {
+      const parsed = JSON.parse(existingRaw);
+      if (parsed && typeof parsed === "object") {
+        existingObj = parsed as Record<string, unknown>;
+      }
+    } catch {
+      existingObj = {};
+    }
+  }
+  const merged = deepMergeWorkingMemory(existingObj, params.workingMemory);
+  await memory.updateWorkingMemory({
+    threadId: params.threadId,
+    resourceId: params.resourceId,
+    workingMemory: JSON.stringify(merged),
+  });
+  return { atomic: false };
+}
+
+/**
+ * Bifurca uma thread para execução isolada de subagente usando `memory.copyThread()`
+ * (mantendo a thread original intacta e preservando histórico + observações).
+ */
+export async function copyThreadForForkedSubagent(
+  memory: Memory,
+  params: {
+    sourceThreadId: string;
+    resourceId?: string;
+    newThreadId?: string;
+    title?: string;
+  }
+): Promise<{ threadId: string }> {
+  const copied = await memory.copyThread({
+    sourceThreadId: params.sourceThreadId,
+    resourceId: params.resourceId,
+    newThreadId: params.newThreadId,
+    title: params.title,
+  });
+  return { threadId: copied.thread.id };
+}
+
+export { skillResultRedactor };

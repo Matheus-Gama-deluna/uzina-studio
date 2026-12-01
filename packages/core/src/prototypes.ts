@@ -60,15 +60,15 @@ export function sanitizePrototypeHtml(
     if (html === beforePass) break;
   }
 
-  // Remove atributos inline de eventos incluindo separador '/' em HTML5 (<svg/onload=...>)
+  // Remove atributos inline de eventos incluindo separador '/' ou aspas coladas (<img src="x"onerror=...>, <svg/onload=...>)
   html = html.replace(
-    /(?:[\s/])+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,
-    ""
+    /((?:^|[\s/"']))on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi,
+    "$1"
   );
 
-  // Neutraliza href/src/action/formaction com javascript:, vbscript: ou data:text/html
+  // Neutraliza href/src/action/formaction com javascript:, vbscript:, data:text/html ou entidades HTML ofuscadas
   html = html.replace(
-    /\b(href|src|xlink:href|formaction)\s*=\s*(["'])\s*(?:javascript:|vbscript:|data:text\/html)[^"']*\2/gi,
+    /\b(href|src|xlink:href|formaction)\s*=\s*(["'])\s*(?:(?:javascript|vbscript)\s*:|data\s*:\s*text\/html|&#(?:x0*6a|0*106|x0*76|0*118)[^"']*(?::|&#0*58;|&colon;))[^"']*\2/gi,
     '$1="#"'
   );
   html = html.replace(

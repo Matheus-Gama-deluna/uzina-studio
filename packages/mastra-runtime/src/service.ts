@@ -4,6 +4,11 @@ import path from "node:path";
 import { Mastra } from "@mastra/core";
 import type { MastraModelConfig } from "@mastra/core/llm";
 import {
+  createUzinaObservabilityConfig,
+  recordDecisionObservabilityFeedback,
+} from "./observability.js";
+import { createUzinaBackgroundTasksConfig } from "./background-tasks.js";
+import {
   createWorkflowStateReader,
   type WorkflowState,
 } from "@mastra/core/workflows";
@@ -70,7 +75,10 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { WorkflowRuntimeError } from "./errors.js";
 import { createExecutiveCopilotAgent } from "./agents/executive-copilot.js";
 import { BackgroundTasksRegistry } from "./background-tasks.js";
-import { destroyAgentController } from "./controller.js";
+import {
+  destroyAgentController,
+  respondToSessionToolApprovalScoped,
+} from "./controller.js";
 import { recordExecutionEvent } from "./event-bus.js";
 import { getProjectAccumulatedCostUsd } from "./finops.js";
 import {
@@ -172,6 +180,10 @@ export interface MastraWorkflowService {
     organizationId: string;
     input: CleanupProjectWorktreesRequest;
   }): Promise<CleanupProjectWorktreesResponse>;
+  recoverActiveRunsOnBoot(): Promise<{
+    recoveredWorkflows: string[];
+    recoveredDurableAgents: boolean;
+  }>;
   close(): Promise<void>;
 }
 
@@ -375,8 +387,12 @@ export async function createMastraRuntime(
     masterKey: options.masterKey,
   });
 
+  const observability = createUzinaObservabilityConfig();
+
   const mastra = new Mastra({
     storage,
+    observability,
+    backgroundTasks: createUzinaBackgroundTasksConfig(),
     workflows: {
       deliverableLifecycle,
     },
@@ -937,6 +953,56 @@ export async function createMastraRuntime(
             organizationId
           );
 
+          if (lockedDecision.decisionType === "tool_call_approval") {
+            const updatedRows = await options.db
+              .update(decisions)
+              .set({
+                status: parsedDecisionInput.status,
+                humanFeedback: parsedDecisionInput.humanFeedback ?? null,
+                resolvedBy: resolvedByUserId ?? null,
+                resolvedAt: new Date(),
+                updatedAt: new Date(),
+              })
+              .where(
+                and(eq(decisions.id, decisionId), eq(decisions.status, "pending"))
+              )
+              .returning();
+
+            const updated = updatedRows[0];
+            if (!updated) {
+              throw new WorkflowRuntimeError({
+                statusCode: 409,
+                code: "DECISION_ALREADY_RESOLVED",
+                message: "Decisão resolvida concorrentemente por outro operador.",
+              });
+            }
+
+            const payloadObj = lockedDecision.payloadJson ?? {};
+            const sessionId =
+              typeof payloadObj.sessionId === "string"
+                ? payloadObj.sessionId
+                : null;
+            const toolCallId =
+              typeof payloadObj.toolCallId === "string"
+                ? payloadObj.toolCallId
+                : null;
+
+            if (sessionId && toolCallId) {
+              await respondToSessionToolApprovalScoped(options.db, {
+                sessionId,
+                organizationId,
+                toolCallId,
+                decision:
+                  parsedDecisionInput.status === "approved"
+                    ? "approve"
+                    : "decline",
+                reason: parsedDecisionInput.humanFeedback,
+              }).catch(() => undefined);
+            }
+
+            return updated;
+          }
+
           if (!current.mastraRunId) {
             throw new WorkflowRuntimeError({
               statusCode: 409,
@@ -1024,17 +1090,73 @@ export async function createMastraRuntime(
             resourceId: organizationId,
           });
 
-          const result = await run.resume({
-            step: suspended.path,
-            resumeData: {
-              decision: parsedDecisionInput.status,
-              feedback: parsedDecisionInput.humanFeedback,
-              ...(parsedDecisionInput.newBudgetCapUsd !== undefined
-                ? { newBudgetCapUsd: parsedDecisionInput.newBudgetCapUsd }
-                : {}),
-            },
-            outputOptions: { includeState: true },
+          const traceIdFromPayload =
+            typeof lockedDecision.payloadJson?.traceId === "string"
+              ? lockedDecision.payloadJson.traceId
+              : null;
+          await recordDecisionObservabilityFeedback({
+            mastra,
+            traceId: traceIdFromPayload,
+            decisionStatus: parsedDecisionInput.status,
+            humanFeedback: parsedDecisionInput.humanFeedback,
+            actorRole,
           });
+
+          const resumePayload = {
+            decision: parsedDecisionInput.status,
+            feedback: parsedDecisionInput.humanFeedback,
+            ...(parsedDecisionInput.newBudgetCapUsd !== undefined
+              ? { newBudgetCapUsd: parsedDecisionInput.newBudgetCapUsd }
+              : {}),
+          };
+
+          let result: Awaited<ReturnType<typeof run.resume>>;
+          const hasTimeTravel =
+            "timeTravel" in run && typeof run.timeTravel === "function";
+
+          if (
+            parsedDecisionInput.status === "changes_requested" &&
+            hasTimeTravel &&
+            effectiveStepId !== "stage_discovery"
+          ) {
+            try {
+              const ttFn = (
+                run as {
+                  timeTravel: (opts: {
+                    step: string | string[];
+                    resumeData?: Record<string, unknown>;
+                  }) => Promise<Awaited<ReturnType<typeof run.resume>>>;
+                }
+              ).timeTravel;
+              result = await ttFn.call(run, {
+                step: suspended.path,
+                resumeData: resumePayload,
+              });
+            } catch (ttErr) {
+              const ttCode =
+                (ttErr as { code?: string; id?: string } | null)?.code ??
+                (ttErr as { id?: string } | null)?.id;
+              if (ttCode === "WORKFLOW_TIME_TRAVEL_ALREADY_CLAIMED") {
+                throw new WorkflowRuntimeError({
+                  statusCode: 409,
+                  code: "WORKFLOW_TIME_TRAVEL_CONFLICT",
+                  message:
+                    "Time-travel desta etapa já foi reivindicado concorrentemente.",
+                });
+              }
+              result = await run.resume({
+                step: suspended.path,
+                resumeData: resumePayload,
+                outputOptions: { includeState: true },
+              });
+            }
+          } else {
+            result = await run.resume({
+              step: suspended.path,
+              resumeData: resumePayload,
+              outputOptions: { includeState: true },
+            });
+          }
 
           if (result.status === "failed") {
             if (workerCtx.lastRuntimeError) {
@@ -1787,6 +1909,33 @@ export async function createMastraRuntime(
             ? `${removedPaths.length} worktree(s) removido(s) com segurança.`
             : "Nenhum worktree órfão elegível para limpeza.",
       });
+    },
+
+    async recoverActiveRunsOnBoot() {
+      const recoveredWorkflows: string[] = [];
+      let recoveredDurableAgents = false;
+
+      if (
+        "restartAllActiveWorkflowRuns" in mastra &&
+        typeof mastra.restartAllActiveWorkflowRuns === "function"
+      ) {
+        await (
+          mastra as { restartAllActiveWorkflowRuns: () => Promise<unknown> }
+        ).restartAllActiveWorkflowRuns();
+        recoveredWorkflows.push("deliverableLifecycle");
+      }
+
+      if (
+        "recoverAllDurableAgents" in mastra &&
+        typeof mastra.recoverAllDurableAgents === "function"
+      ) {
+        await (
+          mastra as { recoverAllDurableAgents: () => Promise<unknown> }
+        ).recoverAllDurableAgents();
+        recoveredDurableAgents = true;
+      }
+
+      return { recoveredWorkflows, recoveredDurableAgents };
     },
 
     async close() {

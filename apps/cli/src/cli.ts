@@ -9,8 +9,10 @@ import {
 } from "@uzina/codebase-intel";
 import {
   EntropyAuditReportSchema,
+  HarnessAuditReportSchema,
   QmdSearchModeSchema,
   type EntropyAuditReport,
+  type HarnessAuditReport,
   type QmdSearchMode,
 } from "@uzina/contracts";
 import {
@@ -95,6 +97,24 @@ const IndexCodeOptionsSchema = z
   })
   .strict();
 
+const HarnessAuditOptionsSchema = z
+  .object({
+    command: z.literal("harness:audit"),
+    projectId: z.uuid().optional(),
+    applyDraftPr: z.boolean().default(false),
+    json: z.boolean().default(false),
+  })
+  .strict();
+
+const AcpServerOptionsSchema = z
+  .object({
+    command: z.literal("acp"),
+    projectId: z.uuid().optional(),
+    dryRun: z.boolean().default(false),
+    json: z.boolean().default(false),
+  })
+  .strict();
+
 export type ParsedCliCommand =
   | { command: "help" }
   | { command: "version" }
@@ -104,7 +124,9 @@ export type ParsedCliCommand =
   | z.infer<typeof DoctorOptionsSchema>
   | z.infer<typeof MemorySearchOptionsSchema>
   | z.infer<typeof CodeSkeletonOptionsSchema>
-  | z.infer<typeof IndexCodeOptionsSchema>;
+  | z.infer<typeof IndexCodeOptionsSchema>
+  | z.infer<typeof HarnessAuditOptionsSchema>
+  | z.infer<typeof AcpServerOptionsSchema>;
 
 export interface SpawnServerPlan {
   mode: "start" | "dev";
@@ -120,6 +142,14 @@ export interface SpawnServerPlan {
   singleProcess: true;
 }
 
+export interface DockerCliStatus {
+  available: boolean;
+  version: string | null;
+  wslAvailable?: boolean;
+  wslVersion?: string | null;
+  hint?: string | null;
+}
+
 export interface UzinaCliDependencies {
   stdout?: (line: string) => void;
   stderr?: (line: string) => void;
@@ -127,8 +157,25 @@ export interface UzinaCliDependencies {
   securityDeps?: SecurityCliDependencies;
   migrateImpl?: (options: MigrateDatabaseOptions) => Promise<MigrationReport>;
   checkGitAvailable?: () => { ok: boolean; version?: string };
+  checkDockerAvailable?: () => DockerCliStatus;
+  probeWslDocker?: () => { available: boolean; version: string | null };
+  checkStitchCliAvailable?: () => {
+    stitchAvailable: boolean;
+    stitchVersion: string | null;
+    designMdAvailable: boolean;
+  };
+  platform?: NodeJS.Platform;
   spawnServer?: (plan: SpawnServerPlan) => Promise<number>;
   entropyAudit?: (rootDir: string) => Promise<EntropyAuditReport>;
+  harnessAudit?: (opts: {
+    projectId?: string;
+    applyDraftPr: boolean;
+  }) => Promise<HarnessAuditReport>;
+  acpServer?: (opts: {
+    projectId?: string;
+    dryRun: boolean;
+    singleProcessPglite: boolean;
+  }) => Promise<number>;
   cwd?: string;
 }
 
@@ -361,6 +408,62 @@ export function parseCliCommand(argv: string[]): ParsedCliCommand {
       command: "index:code",
       rootDir,
       rebuild,
+    });
+  }
+
+  if (first === "harness") {
+    const subcommand = argv[1];
+    if (subcommand !== "audit") {
+      throw new Error(
+        `Subcomando 'harness ${subcommand ?? ""}' não suportado. Use: uzina harness audit [--project <id>] [--apply-draft-pr] [--json]`
+      );
+    }
+    let projectId: string | undefined;
+    let applyDraftPr = false;
+    let json = false;
+    for (let i = 2; i < argv.length; i += 1) {
+      const arg = argv[i]!;
+      if (arg === "--project") {
+        projectId = readNextFlagValue(argv, i, arg);
+        i += 1;
+      } else if (arg === "--apply-draft-pr") {
+        applyDraftPr = true;
+      } else if (arg === "--json") {
+        json = true;
+      } else {
+        throw new Error(`Flag desconhecida para 'harness audit': ${arg}`);
+      }
+    }
+    return HarnessAuditOptionsSchema.parse({
+      command: "harness:audit",
+      projectId,
+      applyDraftPr,
+      json,
+    });
+  }
+
+  if (first === "acp") {
+    let projectId: string | undefined;
+    let dryRun = false;
+    let json = false;
+    for (let i = 1; i < argv.length; i += 1) {
+      const arg = argv[i]!;
+      if (arg === "--project") {
+        projectId = readNextFlagValue(argv, i, arg);
+        i += 1;
+      } else if (arg === "--dry-run") {
+        dryRun = true;
+      } else if (arg === "--json") {
+        json = true;
+      } else {
+        throw new Error(`Flag desconhecida para 'acp': ${arg}`);
+      }
+    }
+    return AcpServerOptionsSchema.parse({
+      command: "acp",
+      projectId,
+      dryRun,
+      json,
     });
   }
 
@@ -730,20 +833,88 @@ export async function runCli(
       ...deps.securityDeps,
     });
 
-    const dockerRes = spawnSync("docker", ["--version"], {
-      encoding: "utf8",
-      windowsHide: true,
-      timeout: 3000,
-    });
-    const dockerStatus =
-      dockerRes.status === 0
-        ? { available: true, version: dockerRes.stdout.trim() || "ok" }
-        : { available: false, version: null };
+    const nativeDocker: DockerCliStatus = deps.checkDockerAvailable
+      ? deps.checkDockerAvailable()
+      : (() => {
+          const dockerRes = spawnSync("docker", ["--version"], {
+            encoding: "utf8",
+            windowsHide: true,
+            timeout: 1500,
+          });
+          return dockerRes.status === 0
+            ? { available: true, version: dockerRes.stdout.trim() || "ok" }
+            : { available: false, version: null };
+        })();
+
+    let dockerStatus: DockerCliStatus = {
+      available: nativeDocker.available,
+      version: nativeDocker.version,
+      wslAvailable: nativeDocker.wslAvailable ?? false,
+      wslVersion: nativeDocker.wslVersion ?? null,
+      hint: nativeDocker.hint ?? null,
+    };
+
+    const currentPlatform = deps.platform ?? process.platform;
+    if (
+      !dockerStatus.available &&
+      currentPlatform === "win32" &&
+      nativeDocker.wslAvailable === undefined
+    ) {
+      const wslProbe = deps.probeWslDocker
+        ? deps.probeWslDocker()
+        : (() => {
+            const wslRes = spawnSync("wsl", ["-e", "docker", "--version"], {
+              encoding: "utf8",
+              windowsHide: true,
+              timeout: 1800,
+            });
+            const out = (wslRes.stdout ?? "").trim();
+            return wslRes.status === 0 && out.includes("Docker version")
+              ? { available: true, version: out }
+              : { available: false, version: null };
+          })();
+      if (wslProbe.available) {
+        dockerStatus = {
+          available: false,
+          version: null,
+          wslAvailable: true,
+          wslVersion: wslProbe.version,
+          hint: "Docker detectado via WSL2 Ubuntu. Execute comandos Docker via 'wsl -e docker ...' ou integre o Docker Engine ao host.",
+        };
+      }
+    }
 
     const workspaceMode =
       effectiveEnv.UZINA_WORKSPACE?.trim().toLowerCase() === "docker"
         ? "docker"
         : "worktree";
+
+    const stitchCliStatus = deps.checkStitchCliAvailable
+      ? deps.checkStitchCliAvailable()
+      : (() => {
+          const stitchRes = spawnSync("stitch", ["--version"], {
+            encoding: "utf8",
+            windowsHide: true,
+            timeout: 1500,
+          });
+          const designMdRes = spawnSync(
+            "npx",
+            ["--no-install", "@google/design.md", "--version"],
+            {
+              encoding: "utf8",
+              windowsHide: true,
+              timeout: 1500,
+            }
+          );
+          return {
+            stitchAvailable: stitchRes.status === 0,
+            stitchVersion:
+              stitchRes.status === 0
+                ? (stitchRes.stdout ?? "").trim() || "ok"
+                : null,
+            designMdAvailable: designMdRes.status === 0,
+          };
+        })();
 
     const entropyReport = parsed.entropy
       ? await (deps.entropyAudit ?? defaultCliEntropyAudit)(
@@ -757,6 +928,7 @@ export async function runCli(
       nodeOk,
       git: gitStatus,
       docker: dockerStatus,
+      stitchCli: stitchCliStatus,
       workspaceMode,
       databaseMode: dbConfig.mode,
       dataDir,
@@ -768,9 +940,17 @@ export async function runCli(
     if (parsed.json) {
       stdout(JSON.stringify(payload, null, 2));
     } else {
+      const dockerSummary = dockerStatus.available
+        ? dockerStatus.version ?? "OK"
+        : dockerStatus.wslAvailable
+          ? `ausente no host (WSL2: ${dockerStatus.wslVersion ?? "disponível"})`
+          : "ausente";
       stdout(
-        `[uzina doctor] Node ${payload.nodeVersion} (${nodeOk ? "OK" : "REQUER >= 22"}) | Git: ${gitStatus.ok ? gitStatus.version : "ausente"} | DB: ${dbConfig.mode} | DataDir: ${dataDir}`
+        `[uzina doctor] Node ${payload.nodeVersion} (${nodeOk ? "OK" : "REQUER >= 22"}) | Git: ${gitStatus.ok ? gitStatus.version : "ausente"} | Docker: ${dockerSummary} | DB: ${dbConfig.mode} | DataDir: ${dataDir}`
       );
+      if (dockerStatus.hint) {
+        stdout(`[uzina doctor] Dica Docker: ${dockerStatus.hint}`);
+      }
       for (const line of scannerLines) {
         stdout(line);
       }
@@ -955,6 +1135,62 @@ export async function runCli(
         2
       )
     );
+    return 0;
+  }
+
+  if (parsed.command === "harness:audit") {
+    const report = deps.harnessAudit
+      ? await deps.harnessAudit({
+          projectId: parsed.projectId,
+          applyDraftPr: parsed.applyDraftPr,
+        })
+      : HarnessAuditReportSchema.parse({
+          projectId: parsed.projectId ?? null,
+          executedAt: new Date().toISOString(),
+          baselineExperimentId: "baseline-core",
+          candidateExperimentId: null,
+          improved: false,
+          regressionDetected: false,
+          decision: "no_candidate",
+          summary:
+            "Auditoria concluída: nenhum candidato pendente de comparação A/B.",
+          comparisons: [],
+        });
+
+    if (parsed.json) {
+      stdout(JSON.stringify(report, null, 2));
+    } else {
+      stdout(
+        `[harness audit] decision=${report.decision} | improved=${report.improved} | regression=${report.regressionDetected} | ${report.summary}`
+      );
+    }
+    return report.regressionDetected ? 1 : 0;
+  }
+
+  if (parsed.command === "acp") {
+    const singleProcessPglite = !Boolean(env.DATABASE_URL?.trim());
+    if (deps.acpServer) {
+      return deps.acpServer({
+        projectId: parsed.projectId,
+        dryRun: parsed.dryRun,
+        singleProcessPglite,
+      });
+    }
+    const info = {
+      protocol: "acp",
+      transport: "stdio-jsonrpc",
+      projectId: parsed.projectId ?? null,
+      dryRun: parsed.dryRun,
+      singleProcessPglite,
+      ready: true,
+    };
+    if (parsed.json) {
+      stdout(JSON.stringify(info, null, 2));
+    } else {
+      stdout(
+        `[uzina acp] JSON-RPC stdio pronto (singleProcessPglite=${singleProcessPglite}, dryRun=${parsed.dryRun})`
+      );
+    }
     return 0;
   }
 

@@ -61,6 +61,14 @@ const CATALOG_SPEC: readonly ExpectedSkillSpec[] = [
     resourcePath: "references/tokens-wcag-checklist.md",
   },
   {
+    name: "stitch-prototyping-loop",
+    phase: "visual",
+    roleCategory: "reference",
+    expectedRoles: ["visual", "builder"],
+    resourceKind: "references",
+    resourcePath: "references/stitch-handoff-checklist.md",
+  },
+  {
     name: "contract-first-msw",
     phase: "build",
     roleCategory: "reference",
@@ -175,9 +183,9 @@ afterEach(() => {
 });
 
 describe("slice 27 — integridade do catálogo de 16 skills v2", () => {
-  test("catálogo completo contém exatamente as 16 skills esperadas com strictBudgets=true", () => {
+  test("catálogo completo contém exatamente as 17 skills esperadas com strictBudgets=true", () => {
     const skills = loadNativeSkills({ strictBudgets: true });
-    expect(skills).toHaveLength(16);
+    expect(skills).toHaveLength(17);
     const loadedNames = skills.map((s) => s.name);
     const expectedSorted = CATALOG_SPEC.map((s) => s.name).sort((a, b) =>
       a.localeCompare(b)

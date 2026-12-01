@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import type { MastraModelConfig } from "@mastra/core/llm";
+import { clearUzinaSandboxCache } from "../docker-workspace-sandbox.js";
 import {
   ArchitectBlueprintV2Schema,
   DEFAULT_PROJECT_STAGE_AUTOMATION,
@@ -5431,6 +5432,8 @@ export function createDeliverableLifecycleWorkflow(deps: DeliverableWorkflowDeps
         evidencePack: updatedPack,
         stageHistory: nextHistory,
       });
+
+      clearUzinaSandboxCache(row.id);
 
       return {
         rejected: false,

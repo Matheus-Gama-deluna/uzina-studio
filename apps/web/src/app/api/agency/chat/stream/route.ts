@@ -1,3 +1,5 @@
+import crypto from "node:crypto";
+import { withSseHeartbeat } from "@mastra/ai-sdk";
 import { AgencyChatRequestSchema } from "@uzina/contracts";
 import { getDb } from "@uzina/db";
 import { streamAgencyChatScoped } from "@uzina/mastra-runtime/agency";
@@ -29,19 +31,10 @@ export async function POST(request: Request): Promise<Response> {
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
       let closed = false;
-      const heartbeatTimer = setInterval(() => {
-        if (closed) return;
-        try {
-          controller.enqueue(encoder.encode(": ping\n\n"));
-        } catch {
-          // Stream já fechado
-        }
-      }, 15_000);
 
       const closeSafe = () => {
         if (closed) return;
         closed = true;
-        clearInterval(heartbeatTimer);
         try {
           controller.close();
         } catch {
@@ -126,13 +119,17 @@ export async function POST(request: Request): Promise<Response> {
     },
   });
 
-  return new Response(stream, {
+  const baseResponse = new Response(stream, {
     status: 200,
     headers: {
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-cache, no-transform",
       connection: "keep-alive",
       "x-accel-buffering": "no",
+      "x-uzina-stream-resumable": "true",
+      "x-uzina-stream-id": crypto.randomUUID(),
     },
   });
+
+  return withSseHeartbeat(baseResponse, 15_000);
 }

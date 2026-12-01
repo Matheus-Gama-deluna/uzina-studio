@@ -96,11 +96,16 @@ export interface DecryptSecretParams {
   providerType: ProviderType;
 }
 
-function buildAad(organizationId: string, providerType: ProviderType): Buffer {
-  return Buffer.from(`${organizationId}:${providerType}`, "utf8");
+function buildAad(organizationId: string, scope: string): Buffer {
+  return Buffer.from(`${organizationId}:${scope}`, "utf8");
 }
 
-export function encryptSecret(params: EncryptSecretParams): string {
+export function encryptScopedSecret(params: {
+  plaintext: string;
+  masterKey: Buffer;
+  organizationId: string;
+  aadScope: string;
+}): string {
   if (params.masterKey.length !== MASTER_KEY_BYTES) {
     throw new Error("Master key deve possuir exatamente 32 bytes.");
   }
@@ -109,7 +114,7 @@ export function encryptSecret(params: EncryptSecretParams): string {
   const cipher = crypto.createCipheriv("aes-256-gcm", params.masterKey, iv, {
     authTagLength: AUTH_TAG_BYTES,
   });
-  cipher.setAAD(buildAad(params.organizationId, params.providerType));
+  cipher.setAAD(buildAad(params.organizationId, params.aadScope));
 
   const encrypted = Buffer.concat([
     cipher.update(params.plaintext, "utf8"),
@@ -125,7 +130,12 @@ export function encryptSecret(params: EncryptSecretParams): string {
   ].join(":");
 }
 
-export function decryptSecret(params: DecryptSecretParams): string {
+export function decryptScopedSecret(params: {
+  encrypted: string;
+  masterKey: Buffer;
+  organizationId: string;
+  aadScope: string;
+}): string {
   if (params.masterKey.length !== MASTER_KEY_BYTES) {
     throw new Error("Master key deve possuir exatamente 32 bytes.");
   }
@@ -149,7 +159,7 @@ export function decryptSecret(params: DecryptSecretParams): string {
     iv,
     { authTagLength: AUTH_TAG_BYTES }
   );
-  decipher.setAAD(buildAad(params.organizationId, params.providerType));
+  decipher.setAAD(buildAad(params.organizationId, params.aadScope));
   decipher.setAuthTag(authTag);
 
   const decrypted = Buffer.concat([
@@ -157,6 +167,24 @@ export function decryptSecret(params: DecryptSecretParams): string {
     decipher.final(),
   ]);
   return decrypted.toString("utf8");
+}
+
+export function encryptSecret(params: EncryptSecretParams): string {
+  return encryptScopedSecret({
+    plaintext: params.plaintext,
+    masterKey: params.masterKey,
+    organizationId: params.organizationId,
+    aadScope: params.providerType,
+  });
+}
+
+export function decryptSecret(params: DecryptSecretParams): string {
+  return decryptScopedSecret({
+    encrypted: params.encrypted,
+    masterKey: params.masterKey,
+    organizationId: params.organizationId,
+    aadScope: params.providerType,
+  });
 }
 
 export function maskApiKey(raw: string): string {

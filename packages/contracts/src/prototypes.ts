@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HttpUrlSchema, isPrivateOrLoopbackUrl } from "./errors.js";
 
 export const MAX_PROTOTYPE_HTML_BYTES_CONTRACT = 2 * 1024 * 1024;
 
@@ -13,8 +14,16 @@ export const PrototypeSourceSchema = z.enum([
   "native",
   "stitch_mcp",
   "stitch_import",
+  "stitch_sdk",
+  "llm_fallback",
 ]);
 export type PrototypeSource = z.infer<typeof PrototypeSourceSchema>;
+
+export const StitchDeviceTypeSchema = z.enum(["DESKTOP", "MOBILE", "TABLET"]);
+export type StitchDeviceType = z.infer<typeof StitchDeviceTypeSchema>;
+
+export const StitchModelIdSchema = z.enum(["GEMINI_3_PRO", "GEMINI_3_FLASH"]);
+export type StitchModelId = z.infer<typeof StitchModelIdSchema>;
 
 export const W3CTokenEntrySchema = z
   .object({
@@ -72,6 +81,7 @@ export const DesignPrototypeSchema = z
     wireframeMermaid: z.string().nullable(),
     approved: z.boolean(),
     handoffPath: z.string().nullable(),
+    screenshotUrl: z.string().min(1).nullable().optional(),
     createdAt: z.iso.datetime(),
   })
   .strict();
@@ -96,11 +106,70 @@ export const StitchMcpScreenSchema = z
   .strict();
 export type StitchMcpScreen = z.infer<typeof StitchMcpScreenSchema>;
 
+export const StitchGenerateScreenRequestSchema = z
+  .object({
+    prompt: z.string().trim().min(4).max(4000),
+    title: z.string().trim().min(2).max(160).optional(),
+    device: StitchDeviceTypeSchema.default("DESKTOP"),
+    model: StitchModelIdSchema.default("GEMINI_3_FLASH"),
+    variantsCount: z.number().int().min(1).max(3).default(1),
+    deliverableId: z.uuid().nullable().optional(),
+  })
+  .strict();
+export type StitchGenerateScreenRequest = z.infer<
+  typeof StitchGenerateScreenRequestSchema
+>;
+
+export const StitchEditScreenRequestSchema = z
+  .object({
+    screenId: z.string().trim().min(1).max(160),
+    prototypeId: z.uuid().optional(),
+    feedback: z.string().trim().min(3).max(4000),
+    device: StitchDeviceTypeSchema.default("DESKTOP"),
+    model: StitchModelIdSchema.default("GEMINI_3_FLASH"),
+  })
+  .strict();
+export type StitchEditScreenRequest = z.infer<
+  typeof StitchEditScreenRequestSchema
+>;
+
+export const StitchDesignSystemSyncSchema = z
+  .object({
+    sourceUrl: HttpUrlSchema.refine((url) => !isPrivateOrLoopbackUrl(url), {
+      message: "URL privada ou loopback bloqueada (anti-SSRF).",
+    }).optional(),
+    syncToDesignMd: z.boolean().default(true),
+  })
+  .strict();
+export type StitchDesignSystemSync = z.infer<
+  typeof StitchDesignSystemSyncSchema
+>;
+
 export const StitchMcpSyncRequestSchema = z
   .object({
-    action: z.enum(["list_screens", "import_screen"]).default("list_screens"),
-    screenId: z.string().trim().max(120).optional(),
+    action: z
+      .enum([
+        "list_screens",
+        "import_screen",
+        "generate_screen",
+        "generate_variants",
+        "edit_screen",
+        "sync_design_system",
+      ])
+      .default("list_screens"),
+    screenId: z.string().trim().max(160).optional(),
+    prototypeId: z.uuid().optional(),
     title: z.string().trim().min(2).max(160).optional(),
+    prompt: z.string().trim().min(4).max(4000).optional(),
+    feedback: z.string().trim().min(3).max(4000).optional(),
+    device: StitchDeviceTypeSchema.optional(),
+    model: StitchModelIdSchema.optional(),
+    variantsCount: z.number().int().min(1).max(3).optional(),
+    deliverableId: z.uuid().nullable().optional(),
+    sourceUrl: HttpUrlSchema.refine((url) => !isPrivateOrLoopbackUrl(url), {
+      message: "URL privada ou loopback bloqueada (anti-SSRF).",
+    }).optional(),
+    syncToDesignMd: z.boolean().optional(),
   })
   .strict();
 export type StitchMcpSyncRequest = z.infer<typeof StitchMcpSyncRequestSchema>;
@@ -111,6 +180,8 @@ export const StitchMcpSyncResponseSchema = z
     detail: z.string().min(1),
     screens: z.array(StitchMcpScreenSchema),
     importedPrototype: DesignPrototypeSchema.nullable().optional(),
+    fallbackUsed: z.boolean().optional(),
+    generatedPrototypes: z.array(DesignPrototypeSchema).optional(),
   })
   .strict();
 export type StitchMcpSyncResponse = z.infer<typeof StitchMcpSyncResponseSchema>;

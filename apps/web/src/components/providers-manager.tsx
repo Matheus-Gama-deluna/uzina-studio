@@ -34,6 +34,7 @@ const PROVIDER_LABELS: Record<ProviderType, string> = {
   omniroute: "OmniRoute Gateway",
   ollama: "Ollama Local (Sem Chave Externa)",
   github_pat: "GitHub PAT (Draft PR)",
+  google_stitch: "Google Stitch (Prototipação UI)",
 };
 
 const PROVIDER_PRESETS: Record<
@@ -121,6 +122,14 @@ const PROVIDER_PRESETS: Record<
     tier2Model: "github-rest-v3",
     suggestions: ["github-rest-v3"],
   },
+  google_stitch: {
+    defaultName: "Google Stitch (Estúdio Visual)",
+    baseUrl: "https://stitch.googleapis.com/mcp",
+    keyPlaceholder: "AIza... (STITCH_API_KEY)",
+    tier3Model: "GEMINI_3_PRO",
+    tier2Model: "GEMINI_3_FLASH",
+    suggestions: ["GEMINI_3_FLASH", "GEMINI_3_PRO"],
+  },
 };
 
 const AGENT_ROLES: Array<{
@@ -204,7 +213,10 @@ export function ProvidersManager() {
     if (!editing && (!name.trim() || Object.values(PROVIDER_PRESETS).some((p) => p.defaultName === name.trim()))) {
       setName(preset.defaultName);
     }
-    if (!editing && nextType === "github_pat") {
+    if (
+      !editing &&
+      (nextType === "github_pat" || nextType === "google_stitch")
+    ) {
       setIsDefault(false);
     }
     setRoleModels(buildBindingsForPreset(nextType, "recommended_tiering"));
@@ -487,6 +499,11 @@ export function ProvidersManager() {
               type: "github_pat" as const,
               title: "GitHub PAT (Draft PR)",
               desc: "Token cifrado para git push HTTPS e abertura automática de Draft PR via REST API.",
+            },
+            {
+              type: "google_stitch" as const,
+              title: "Google Stitch (Estúdio Visual)",
+              desc: "Geração AI-Native de protótipos UI, variantes e sync de DESIGN.md via @google/stitch-sdk.",
             },
           ] as const
         ).map((card) => (
@@ -868,7 +885,8 @@ export function ProvidersManager() {
               </div>
 
               {/* Presets de 1 Clique para Model Tiering nos 7 Papéis */}
-              {providerType !== "github_pat" && (
+              {providerType !== "github_pat" &&
+                providerType !== "google_stitch" && (
                 <div className="space-y-2 border-t border-border-subtle pt-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-fg-primary">
@@ -951,11 +969,14 @@ export function ProvidersManager() {
                 <span>
                   {providerType === "github_pat"
                     ? "Definir como GitHub PAT padrão da organização"
-                    : "Definir como provedor padrão da Central Conversacional"}
+                    : providerType === "google_stitch"
+                      ? "Definir como credencial Google Stitch padrão da organização"
+                      : "Definir como provedor padrão da Central Conversacional"}
                 </span>
               </label>
 
-              {providerType !== "github_pat" && (
+              {providerType !== "github_pat" &&
+                providerType !== "google_stitch" && (
                 <div className="rounded-md border border-border-subtle bg-inset/50 px-3 py-2">
                   <button
                     type="button"
