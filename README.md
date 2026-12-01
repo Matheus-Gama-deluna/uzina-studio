@@ -9,17 +9,18 @@
 * **Painel Vivo de Fases:** [ROADMAP_STATUS.md](docs/status/ROADMAP_STATUS.md)
 * **Checklist Técnico dos Slices:** [.uzina/slices-checklist.md](.uzina/slices-checklist.md)
 * **Diário de Progresso (Checkpoints):** [PROGRESS_LOG.md](docs/status/PROGRESS_LOG.md)
-* **Entrega Mais Recente (Slices 36–38):** [plano-mobile-pwa-voz-notificacoes-vps-slices-36-38.md](docs/planos/plano-mobile-pwa-voz-notificacoes-vps-slices-36-38.md)
+* **Entrega Mais Recente (Slices 39–50):** [plano-mestre-evolucao-agentes-v3-slices-43-50.md](docs/planos/plano-mestre-evolucao-agentes-v3-slices-43-50.md)
 * **Deploy VPS HTTPS & Uso Mobile (iOS/Android):** [deploy-vps-mobile.md](docs/deploy-vps-mobile.md)
 
 ---
 
-## Principais Recursos (Slices 0–38)
+## Principais Recursos (Slices 0–50)
 
-* **Orquestração Multi-Agente & Harness:** Workflow durável no **Mastra Core (Apache 2.0 estrito — zero `ee/`)**, **OpenCode SDK (MIT)** em Git worktrees isolados e `DockerExecutionWorkspace`, **16 skills autorais v2** (`SKILL.md` com *Iron Laws*, `references/`, `templates/` e `scripts/`), **14 tools especializadas com RBAC**, `Two-Stage Verifier` com *Risk Briefing*, e gates de `Trajectory Evals` em CI.
+* **Orquestração Multi-Agente & Harness:** Workflow durável no **Mastra Core (Apache 2.0 estrito — zero `ee/`)**, **OpenCode SDK (MIT)** em Git worktrees isolados e `DockerExecutionWorkspace`, **17 skills autorais v2** (`SKILL.md` com *Iron Laws*, `references/`, `templates/` e `scripts/`), **14 tools especializadas com RBAC**, `Two-Stage Verifier` com *Risk Briefing*, e gates de `Trajectory Evals` em CI.
 * **Inteligência de Código, Memória Híbrida & Estúdio Visual:** `@uzina/codebase-intel` com grafo AST poliglota e esqueleto em Prompt Cache, memória QMD híbrida (BM25 + vetor 384d + RRF + `ObservationalMemory`), e **Estúdio Visual 3 Níveis** + conector **Google Stitch** com sanitização XSS e `<iframe sandbox="">`.
 * **Segurança & Governança:** `@uzina/security-engine` (SARIF 2.1.0 + AppSec v2 com DAST passivo, Reachability, CycloneDX 1.5 SBOM e Prompt-Guard), **Cofre AES-256-GCM** (IV 12B, AuthTag 16B), *Tool Policies* (`allow` / `ask` / `deny`), `skills-lock.json` e painel **FinOps** de consumo e economia de tokens.
 * **Mobile-First PWA, Voz Bidirecional (STT/TTS) & Web Push (Slices 36–38):** PWA instalável no Android e iOS (`manifest.ts`, `public/sw.js` Turbopack-safe, `/offline`, Share Target `/api/share`), Bottom Tab Bar (`<768px`) + *Bottom Sheets* (`vaul`), fila offline em IndexedDB, transcrição **STT** e síntese **TTS** com `spokenSummary` via Cofre AES-256-GCM (Groq Whisper, OpenAI Audio, Gemini, Kokoro TTS local ou fallback do navegador), **Web Push VAPID** + Central In-App + *Quiet Hours* e *Quick-Decision Cards* em `/app/decisions` e `/app/settings`.
+* **Superfície `/exec`, Protocolos Abertos & Plano Mestre v3 (Slices 39–50):** Superfície executiva dedicada `/exec` com barreira de domínio, `@google/stitch-sdk` + `@mastra/agent-browser`, `@mastra/mcp` (client + server read-only), `@mastra/observability` + `EgressCredentialProxy` zero-trust + `UzinaDockerSandbox` + `run.timeTravel()`, Supervisor + `@mastra/editor` + Webhooks/Schedules + `uzina harness audit`, `@mastra/acp` (`uzina acp`), canais self-hosted (Slack/Telegram/Discord/Teams), Voz STS Realtime, Multi-Repo Worktrees, Speculative Branching e A2A v1.0 com Agent Cards JWS.
 
 ---
 

@@ -4,6 +4,21 @@ Registro cronológico curto de cada fase ou slice concluído, decisões tomadas 
 
 ---
 
+## 2026-12-01 — Consolidação & Integração na `main`: Slices 39–50
+
+* **Entregue & Integrado na `main`:**
+  * **Slices 39–42 (Pós-Auditoria & `/exec`):** correção do vazamento `part.thought` no STT Gemini, ruleset local SAST `uzina-sast-core.yaml`, digest verificado `node:22-slim`, `useActiveProjectId()` no QMD, superfície executiva `/exec` com barreira de domínio, Gemini TTS WAV 24kHz, Trivy offline cache e sidecar `docker-socket-proxy` + detecção WSL2 no `uzina doctor`.
+  * **Plano Mestre v3 — Waves 1–4 (Slices 43–50):** Paridade Builder (`AST_EDIT`, `StuckDetector` via `TripWire`, `ToolResultOffload`, `WorkingMemory` + `QmdReranker`), HITL `tool_call_approval` + `@mastra/mcp` + `@google/stitch-sdk` + `@mastra/agent-browser`, `@mastra/observability` + `EgressCredentialProxy` + `UzinaDockerSandbox` + Supervisor + `@mastra/editor` + Webhooks/Schedules + `uzina harness audit`, e `@mastra/acp` + Channels Self-Hosted + Voz STS Realtime + Multi-Repo Worktrees + Speculative Branching + A2A v1.0.
+  * **Ajuste E2E:** atualizado `apps/web/e2e/slices-31-35-qa-polish.spec.ts` para refletir as **17 skills** do catálogo após a adição de `stitch-prototyping-loop`.
+* **Evidências Reais Pré-Merge:**
+  * `node scripts/check-no-ee.mjs`: saída `0` (zero `@mastra/*-ee`).
+  * `node scripts/audit-tests.mjs`: **116 arquivos | 435 testes | 2 suprimidos | 0 violações**.
+  * `pnpm verify`: **34/34 tasks OK** (**1.050 testes unitários/integração passed | 1 skipped** `postgres-live.test.ts`).
+  * `pnpm test:e2e`: **9/9 passed** (`42.7s`).
+* **Próximo passo:** Abrir nova branch a partir da `main` para o **Slice 51 (Cockpit v3 — UI Operacional de HITL `tool_call_approval`, `timeTravel`, Integrações MCP/Canais/Webhooks/A2A, Voz Realtime & E2E das Waves 1–4)**.
+
+---
+
 ## 2026-11-30 — Wave 4 Consolidada: Slices 49 e 50 (`feat/wave-4-slices-49-50-acp-channels-voice-multirepo-a2a`) ★ Plano Mestre v3 Completo
 
 * **Entregue:**
