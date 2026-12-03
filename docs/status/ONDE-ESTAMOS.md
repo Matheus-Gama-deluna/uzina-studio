@@ -25,6 +25,8 @@ Resumo do v2 (detalhes no desenho):
 | :--- | :--- |
 | [`docs/superpowers/specs/2026-12-03-uzina-v2-design.md`](../superpowers/specs/2026-12-03-uzina-v2-design.md) | **Desenho do Uzina v2**: objetivos, arquitetura, o que portar do v1, ondas e slices, riscos e registro de 35 decisões (seção 13) |
 | [`docs/superpowers/specs/2026-12-03-uzina-v2-prototipacao-e-seguranca.md`](../superpowers/specs/2026-12-03-uzina-v2-prototipacao-e-seguranca.md) | Pesquisa de ferramentas de prototipação e segurança ofensiva, com fontes |
+| [`docs/design/v2/analise-visual-referencias.md`](../design/v2/analise-visual-referencias.md) + [`prototipo-telas-v2.html`](../design/v2/prototipo-telas-v2.html) | Análise visual de produtos parecidos (Linear, Mastra Factory, Conductor, OpenHands, Vibe Kanban, Usage Monitor, Vercel) e protótipo navegável de 14 telas do painel. Proposta, ainda fora do desenho |
+| [`docs/design/v2/jornada-de-uso.md`](../design/v2/jornada-de-uso.md) | Jornada completa: entrevista da ideia, raio-x de sistema existente, publicação e operação, com 5 decisões abertas para o dono. Proposta, ainda fora do desenho |
 | [`docs/slices/slice-51-0-estabilizacao-ci-integracao-waves.md`](../slices/slice-51-0-estabilizacao-ci-integracao-waves.md) | Diagnóstico do v1 e correções do CI (vira o S0.0 do v2) |
 
 ## 3. Estado atual

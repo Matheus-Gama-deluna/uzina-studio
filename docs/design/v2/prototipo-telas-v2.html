@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uzina v2 — Protótipo de telas (baixa-média fidelidade)</title>
+<style>
+:root{
+  --bg-canvas:oklch(0.155 0.005 68);--bg-sidebar:oklch(0.18 0.006 68);--bg-surface:oklch(0.205 0.006 68);
+  --bg-elevated:oklch(0.245 0.007 68);--bg-inset:oklch(0.138 0.005 68);
+  --border-subtle:oklch(0.27 0.007 68);--border-default:oklch(0.32 0.008 68);--border-strong:oklch(0.42 0.01 68);
+  --fg-primary:oklch(0.96 0.005 75);--fg-secondary:oklch(0.81 0.007 72);--fg-muted:oklch(0.64 0.008 70);
+  --accent:oklch(0.71 0.16 52);--accent-hover:oklch(0.76 0.15 52);--accent-subtle:oklch(0.71 0.16 52 / 0.14);--accent-fg:oklch(0.15 0.02 52);
+  --ok:oklch(0.74 0.15 155);--warn:oklch(0.78 0.15 80);--danger:oklch(0.66 0.2 25);--info:oklch(0.7 0.14 235);--neutral:oklch(0.64 0.008 70);
+  --sans:"Geist","Plus Jakarta Sans",system-ui,sans-serif;--mono:"Geist Mono","JetBrains Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+.nowrap{white-space:nowrap}
+body{margin:0;background:var(--bg-canvas);color:var(--fg-primary);font:14px/1.55 var(--sans)}
+.num{font-variant-numeric:tabular-nums}
+.mono{font-family:var(--mono);font-size:12.5px}
+.muted{color:var(--fg-muted)} .sec{color:var(--fg-secondary)}
+.shell{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
+aside{background:var(--bg-sidebar);border-right:1px solid var(--border-subtle);padding:14px 10px;display:flex;flex-direction:column;gap:14px}
+.brand{font-weight:650;letter-spacing:-.01em;padding:4px 8px;display:flex;justify-content:space-between;align-items:center}
+.mode{display:grid;grid-template-columns:1fr 1fr;background:var(--bg-inset);border:1px solid var(--border-subtle);border-radius:8px;padding:3px}
+.mode button{all:unset;text-align:center;padding:5px 0;border-radius:6px;font-size:12.5px;color:var(--fg-muted);cursor:pointer}
+.mode button[aria-pressed=true]{background:var(--bg-elevated);color:var(--fg-primary)}
+.navgroup{display:flex;flex-direction:column;gap:2px}
+.navlabel{font-size:12px;color:var(--fg-muted);padding:6px 8px 2px}
+.nav{all:unset;display:flex;justify-content:space-between;padding:6px 8px;border-radius:6px;color:var(--fg-secondary);cursor:pointer;font-size:13.5px}
+.nav:hover{background:var(--bg-elevated)} .nav[aria-current=page]{background:var(--bg-elevated);color:var(--fg-primary)}
+.count{font-size:12px;color:var(--fg-muted)} .count.hot{color:var(--warn)}
+main{display:flex;flex-direction:column;min-width:0}
+.top{height:48px;border-bottom:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;padding:0 20px;background:var(--bg-sidebar)}
+.kbd{font-family:var(--mono);font-size:12px;border:1px solid var(--border-default);border-radius:6px;padding:2px 8px;color:var(--fg-muted)}
+.view{display:none;padding:22px 24px 40px;gap:18px;flex-direction:column}
+.view.on{display:flex}
+h1{font-size:22px;letter-spacing:-.02em;margin:0;font-weight:620}
+h2{font-size:15px;margin:0;font-weight:600}
+.row{display:flex;gap:12px;align-items:center}
+.between{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.panel{background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:10px}
+.pad{padding:14px 16px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:0}
+.kpi{padding:14px 16px;border-right:1px solid var(--border-subtle)} .kpi:last-child{border-right:0}
+.kpi b{display:block;font-size:22px;font-weight:600;margin-top:2px}
+table{width:100%;border-collapse:collapse}
+th{font-size:12px;color:var(--fg-muted);font-weight:500;text-align:left;padding:9px 14px;border-bottom:1px solid var(--border-subtle)}
+td{padding:11px 14px;border-bottom:1px solid var(--border-subtle);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.d-ok{background:var(--ok)} .d-warn{background:var(--warn)} .d-danger{background:var(--danger)} .d-info{background:var(--info)} .d-neu{background:var(--neutral)}
+.chip{display:inline-flex;align-items:center;gap:4px;font-size:12px;border:1px solid var(--border-default);border-radius:999px;padding:1px 8px;color:var(--fg-secondary);white-space:nowrap}
+.btn{all:unset;cursor:pointer;font-size:13px;padding:6px 12px;border-radius:7px;border:1px solid var(--border-default);color:var(--fg-primary)}
+.btn:hover{border-color:var(--border-strong)}
+.btn.primary{background:var(--accent);color:var(--accent-fg);border-color:transparent;font-weight:600}
+.btn.sm{font-size:12px;padding:3px 9px}
+.grid2{display:grid;grid-template-columns:1.6fr 1fr;gap:16px}
+.feed{display:flex;flex-direction:column}
+.upd{padding:12px 16px;border-bottom:1px solid var(--border-subtle)} .upd:last-child{border-bottom:0}
+.note{font-size:12.5px;color:var(--fg-muted);border-left:2px solid var(--accent);padding:6px 10px;background:var(--bg-inset);border-radius:0 6px 6px 0}
+/* roadmap */
+.rm{display:grid;grid-template-columns:200px 1fr}
+.rm .months{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--border-subtle)}
+.rm .months div{font-size:12px;color:var(--fg-muted);padding:8px 10px;border-left:1px solid var(--border-subtle)}
+.rm .label{padding:12px 14px;border-bottom:1px solid var(--border-subtle)}
+.rm .lane{position:relative;border-bottom:1px solid var(--border-subtle);border-left:1px solid var(--border-subtle);height:58px;background:repeating-linear-gradient(90deg,transparent 0 calc(25% - 1px),var(--border-subtle) calc(25% - 1px) 25%)}
+.bar{position:absolute;top:12px;height:22px;border-radius:6px;font-size:12px;padding:2px 8px;white-space:nowrap;overflow:hidden;border:1px solid var(--border-strong);background:var(--bg-elevated)}
+.bar.done{border-color:color-mix(in oklch,var(--ok) 55%,transparent)} .bar.now{border-color:var(--info)} .bar.risk{border-color:var(--warn)}
+.ms{position:absolute;top:38px;width:10px;height:10px;transform:rotate(45deg);background:var(--fg-secondary)}
+.ms.ok{background:var(--ok)}
+.today{position:absolute;top:0;bottom:0;width:1px;background:var(--accent)}
+/* board */
+.board{display:grid;grid-template-columns:repeat(6,minmax(158px,1fr));gap:12px;overflow-x:auto}
+.col h3{font-size:12.5px;font-weight:600;margin:0 0 8px;display:flex;justify-content:space-between;color:var(--fg-secondary)}
+.card{background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:9px;padding:10px 11px;margin-bottom:8px;display:flex;flex-direction:column;gap:7px}
+.card .t{font-size:13px;font-weight:550}
+.agent{font-size:11.5px;font-family:var(--mono);color:var(--fg-secondary);border:1px solid var(--border-subtle);border-radius:5px;padding:0 5px}
+/* live run */
+.live{display:grid;grid-template-columns:230px 1fr 320px;gap:0;height:640px}
+.live > div{border-right:1px solid var(--border-subtle);overflow:auto}
+.live > div:last-child{border-right:0}
+.runitem{padding:10px 12px;border-bottom:1px solid var(--border-subtle);cursor:pointer}
+.runitem.sel{background:var(--bg-elevated)}
+.ev{padding:9px 16px;border-bottom:1px solid var(--border-subtle)}
+.tool{font-family:var(--mono);font-size:12px;color:var(--fg-muted)}
+.file{display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;padding:5px 12px}
+.plus{color:var(--ok)} .minus{color:var(--danger)}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border-subtle);padding:0 8px}
+.tabs span{font-size:12.5px;padding:8px 10px;color:var(--fg-muted)} .tabs span.on{color:var(--fg-primary);border-bottom:2px solid var(--accent)}
+.check{display:flex;justify-content:space-between;padding:7px 12px;font-size:13px;border-bottom:1px solid var(--border-subtle)}
+/* decisions */
+.dec{display:grid;grid-template-columns:320px 1fr;gap:16px}
+.decitem{padding:11px 14px;border-bottom:1px solid var(--border-subtle);cursor:pointer}
+.decitem.sel{background:var(--bg-elevated)}
+.kv{display:grid;grid-template-columns:140px 1fr;gap:6px 14px;font-size:13px}
+/* quotas */
+.meter{height:8px;background:var(--bg-inset);border:1px solid var(--border-subtle);border-radius:999px;overflow:hidden;min-width:140px}
+.meter i{display:block;height:100%;background:var(--fg-secondary)}
+.meter i.w{background:var(--warn)} .meter i.o{background:var(--ok)}
+/* client page (light) */
+.client{--bg:oklch(0.972 0.005 75);--surface:oklch(1 0 0);--line:oklch(0.89 0.007 75);--fg:oklch(0.18 0.01 68);--fg2:oklch(0.41 0.012 68);--mut:oklch(0.54 0.012 68);--acc:oklch(0.6 0.17 48);
+  background:var(--bg);color:var(--fg);border-radius:12px;border:1px solid var(--border-default);padding:28px;max-width:980px;margin:0 auto;width:100%}
+.client .muted{color:var(--mut)} .client .panel{background:var(--surface);border-color:var(--line)}
+.client .btn{border-color:var(--line);color:var(--fg)} .client .btn.primary{background:var(--acc);color:white}
+.client td,.client th{border-color:var(--line)}
+.screens{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.shot{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.shot .frame{height:150px;background:oklch(0.955 0.006 75);padding:12px;display:flex;flex-direction:column;gap:7px}
+.blk{background:oklch(0.89 0.007 75);border-radius:4px;height:10px}
+.blk.h{height:22px;width:60%} .blk.btn2{height:20px;width:35%;background:oklch(0.6 0.17 48 / .55)}
+.pin{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:oklch(0.6 0.17 48);color:white;font-size:11px;font-weight:700}
+.steps{display:flex;gap:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.steps div{flex:1;padding:10px 12px;font-size:12.5px;border-right:1px solid var(--line);background:var(--surface)}
+.steps div:last-child{border-right:0}
+.steps .cur{background:oklch(0.6 0.17 48 / .10)}
+.legend{font-size:12px;color:var(--fg-muted)}
+/* status = forma + cor + rótulo (contrato visual): a "bolinha" vira um ícone por estado */
+.dot{width:10px;height:10px;border-radius:0;vertical-align:-1px;-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+.d-ok{--ic:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M1.5 6.5l3 3 6-7' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/></svg>")}
+.d-warn{--ic:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M6 .8 11.6 11H.4z'/></svg>")}
+.d-danger{--ic:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M2 2l8 8M10 2 2 10' stroke='black' stroke-width='2.4' stroke-linecap='round'/></svg>")}
+.d-info{--ic:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><circle cx='6' cy='6' r='4.6' fill='none' stroke='black' stroke-width='1.6'/><path d='M6 1.4a4.6 4.6 0 0 1 0 9.2z'/></svg>")}
+.d-neu{--ic:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><circle cx='6' cy='6' r='4.4' fill='none' stroke='black' stroke-width='1.6'/></svg>")}
+button.kbd{all:unset;font-family:var(--mono);font-size:12px;border:1px solid var(--border-default);border-radius:6px;padding:2px 8px;color:var(--fg-muted);cursor:pointer}
+/* jornada: mapa */
+.flow svg{width:100%;height:auto;display:block}
+.fx-box{fill:var(--bg-surface);stroke:var(--border-default)}
+.fx-entry{fill:var(--bg-inset);stroke:var(--border-strong);stroke-dasharray:4 3}
+.fx-op{fill:var(--bg-surface);stroke:var(--info)}
+.fx-t{fill:var(--fg-primary);font:600 13px var(--sans)}
+.fx-s{fill:var(--fg-muted);font:11.5px var(--sans)}
+.fx-line{stroke:var(--border-strong);stroke-width:1.5;fill:none}
+.fx-loop{stroke:var(--info);stroke-width:1.5;fill:none;stroke-dasharray:5 4}
+.fx-ah{fill:var(--border-strong)} .fx-ahl{fill:var(--info)}
+.fx-gate{fill:var(--accent)}
+.fx-gl{fill:var(--accent);font:600 11.5px var(--sans)}
+.fx-ll{fill:var(--info);font:11.5px var(--sans)}
+/* novo projeto */
+.choices{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.choice{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:6px;padding:16px;border:1px solid var(--border-subtle);border-radius:10px;background:var(--bg-surface)}
+.choice:hover{border-color:var(--border-strong)}
+.choice[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.choice b{font-size:15px}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.field{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--fg-muted)}
+.input{border:1px solid var(--border-default);border-radius:8px;padding:8px 12px;color:var(--fg-muted);background:var(--bg-inset);font-size:13.5px}
+.field .input{color:var(--fg-primary)}
+.radio{display:flex;gap:10px;align-items:flex-start;padding:10px 14px;border-bottom:1px solid var(--border-subtle)}
+.radio:last-child{border-bottom:0}
+.radio i{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--border-strong);margin-top:3px;flex:none;box-sizing:border-box}
+.radio.sel i{border:4px solid var(--accent)}
+.drop{border:1px dashed var(--border-strong);border-radius:10px;padding:18px;text-align:center;color:var(--fg-muted);font-size:13px}
+/* entrevista */
+.iv{display:grid;grid-template-columns:1.5fr 1fr;gap:16px;align-items:start}
+.chat{display:flex;flex-direction:column;gap:12px;padding:16px}
+.msg{max-width:84%;padding:10px 13px;border-radius:10px;border:1px solid var(--border-subtle);background:var(--bg-elevated)}
+.msg.me{align-self:flex-end;background:var(--bg-inset)}
+.who{font-size:11.5px;color:var(--fg-muted);margin-bottom:3px}
+.ask{border:1px solid var(--border-default);border-radius:10px;padding:14px;background:var(--bg-surface);display:flex;flex-direction:column;gap:10px}
+.opts{display:flex;flex-wrap:wrap;gap:8px}
+.opt{all:unset;cursor:pointer;font-size:13px;border:1px solid var(--border-default);border-radius:8px;padding:6px 11px}
+.opt:hover{border-color:var(--border-strong)}
+.opt[aria-pressed=true]{border-color:var(--accent);background:var(--accent-subtle)}
+.cov .c{display:grid;grid-template-columns:1fr auto;gap:2px 10px;padding:10px 14px;border-bottom:1px solid var(--border-subtle)}
+.cov .c:last-child{border-bottom:0}
+.cov .v{grid-column:1/-1;font-size:12.5px;color:var(--fg-secondary)}
+.cov .v.miss{color:var(--fg-muted)}
+.bar2{height:6px;background:var(--bg-inset);border-radius:999px;overflow:hidden;border:1px solid var(--border-subtle)}
+.bar2 i{display:block;height:100%;background:var(--fg-secondary)}
+/* projeto: ciclo de vida */
+.life{display:grid;grid-template-columns:repeat(7,1fr);border:1px solid var(--border-subtle);border-radius:10px;overflow:hidden;background:var(--bg-surface)}
+.life div{padding:10px 12px;border-right:1px solid var(--border-subtle);font-size:12.5px;color:var(--fg-muted)}
+.life div:last-child{border-right:0}
+.life b{display:block;font-weight:560;font-size:13px;color:var(--fg-secondary)}
+.life .cur{background:var(--accent-subtle);box-shadow:inset 0 -2px 0 var(--accent)}
+.life .cur b{color:var(--fg-primary)}
+.life .next b{color:var(--fg-muted);font-weight:500}
+.tl .it{display:grid;grid-template-columns:64px 1fr;gap:12px;padding:8px 16px;font-size:13px;border-bottom:1px solid var(--border-subtle)}
+.tl .it:last-child{border-bottom:0}
+/* publicação e operação */
+.envs{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.env{padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.cl{display:grid;grid-template-columns:repeat(3,1fr)}
+.cl .g{border-right:1px solid var(--border-subtle)} .cl .g:last-child{border-right:0}
+.cl h3{font-size:12px;color:var(--fg-muted);font-weight:500;margin:0;padding:10px 12px 4px}
+.cl .check:last-child{border-bottom:0}
+.ubars{display:flex;gap:2px;align-items:flex-end;height:20px}
+.ubars i{width:4px;height:100%;border-radius:1px;background:color-mix(in oklch,var(--ok) 70%,transparent)}
+.ubars i.w{background:var(--warn)} .ubars i.x{background:var(--danger)}
+.alert{padding:12px 16px;border-bottom:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:6px}
+.alert:last-child{border-bottom:0}
+.chain{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;color:var(--fg-secondary)}
+.chain span+span::before{content:"";display:inline-block;width:14px;height:1px;background:var(--border-strong);vertical-align:middle;margin-right:6px}
+/* paleta de comandos */
+.pal{position:fixed;inset:0;background:oklch(0 0 0 / .5);display:grid;place-items:start center;padding-top:12vh;z-index:10}
+.pal .box{width:560px;max-width:92vw;background:var(--bg-elevated);border:1px solid var(--border-default);border-radius:12px;overflow:hidden;box-shadow:0 20px 60px oklch(0 0 0 / .5)}
+.pal .q{padding:14px 16px;border-bottom:1px solid var(--border-subtle);color:var(--fg-muted)}
+.pal .grp{font-size:11.5px;color:var(--fg-muted);padding:10px 16px 2px}
+.pal button{all:unset;box-sizing:border-box;display:flex;justify-content:space-between;width:100%;padding:8px 16px;cursor:pointer;font-size:13.5px}
+.pal button:hover{background:var(--bg-surface)}
+@media (max-width:1100px){.grid2,.dec,.iv{grid-template-columns:1fr}.live{grid-template-columns:1fr;height:auto}.kpis{grid-template-columns:repeat(2,1fr)}.choices,.envs,.cl,.form{grid-template-columns:1fr}.life{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="shell">
+<aside aria-label="Navegação">
+  <div class="brand">Uzina <span class="kbd">v2</span></div>
+  <div class="mode" role="group" aria-label="Modo">
+    <button type="button" data-mode="dono" aria-pressed="true">Dono</button>
+    <button type="button" data-mode="tl" aria-pressed="false">Tech Lead</button>
+  </div>
+  <nav class="navgroup" data-for="dono">
+    <div class="navlabel">Negócio</div>
+    <button type="button" class="nav" data-view="portfolio" aria-current="page">Portfólio <span class="count">4</span></button>
+    <button type="button" class="nav" data-view="roadmap">Roadmap de entregas</button>
+    <button type="button" class="nav" data-view="cliente">Página do cliente (prévia)</button>
+  </nav>
+  <nav class="navgroup" data-for="tl" hidden>
+    <div class="navlabel">Operação</div>
+    <button type="button" class="nav" data-view="quadro">Quadro de tarefas <span class="count">11</span></button>
+    <button type="button" class="nav" data-view="aovivo">Execução ao vivo <span class="count">2</span></button>
+    <button type="button" class="nav" data-view="decisoes">Caixa de decisões <span class="count hot">3</span></button>
+    <button type="button" class="nav" data-view="cotas">Agentes e cotas</button>
+  </nav>
+  <nav class="navgroup" aria-label="Jornada de um projeto">
+    <div class="navlabel">Jornada de um projeto</div>
+    <button type="button" class="nav" data-view="fluxo">Mapa da jornada</button>
+    <button type="button" class="nav" data-view="novo">1 · Novo projeto</button>
+    <button type="button" class="nav" data-view="entrevista">2a · Entrevista da ideia</button>
+    <button type="button" class="nav" data-view="raiox">2b · Raio-X de sistema</button>
+    <button type="button" class="nav" data-view="projeto">3 · Projeto em andamento</button>
+    <button type="button" class="nav" data-view="publicacao">4 · Publicação</button>
+    <button type="button" class="nav" data-view="operacao">5 · Operação <span class="count hot">2</span></button>
+  </nav>
+  <div class="navgroup">
+    <div class="navlabel">Clientes</div>
+    <button type="button" class="nav" data-view="projeto">Padaria Pão Quente <span class="count">Nova Iguaçu</span></button>
+    <button type="button" class="nav">Clínica Sorriso <span class="count">Caxias</span></button>
+    <button type="button" class="nav">Auto Peças BR <span class="count">Belford Roxo</span></button>
+    <button type="button" class="nav">Uzina (interno)</button>
+  </div>
+  <div class="legend" style="margin-top:auto;padding:0 8px">Protótipo estático para discussão. Dados fictícios.</div>
+</aside>
+
+<main>
+  <div class="top"><span class="sec" id="crumb">Dono / Portfólio</span><span class="row"><button type="button" class="kbd" id="palbtn" aria-label="Abrir paleta de comandos (Ctrl K)">Ctrl K</button><span class="muted" style="font-size:12.5px">Claude 62% · Antigravity 31% · OpenCode Go 18%</span></span></div>
+
+  <!-- PORTFÓLIO -->
+  <section class="view on" id="v-portfolio">
+    <div class="between"><h1>Portfólio</h1><button type="button" class="btn primary" data-go="novo">Novo projeto</button></div>
+    <div class="panel kpis">
+      <div class="kpi"><span class="muted">Projetos ativos</span><b class="num">4</b><span class="muted">1 interno</span></div>
+      <div class="kpi"><span class="muted">Entregas no mês</span><b class="num">6 / 9</b><span class="muted">previstas até 31/12</span></div>
+      <div class="kpi"><span class="muted">Esperando o cliente</span><b class="num">2</b><span class="muted">há 3 dias em média</span></div>
+      <div class="kpi"><span class="muted">Margem estimada (mês)</span><b class="num">64%</b><span class="muted">IA rateada R$ 312</span></div>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <table>
+          <thead><tr><th>Cliente / projeto</th><th>Fase</th><th>Saúde</th><th>Próxima entrega</th><th class="num">IA no mês</th></tr></thead>
+          <tbody>
+            <tr><td><b>Padaria Pão Quente</b><div class="muted">Encomendas online (SaaS web)</div></td><td><span class="chip">Construção</span></td><td class="nowrap"><span class="dot d-ok"></span>No prazo</td><td>Pagamento PIX<div class="muted num">12/12</div></td><td class="num">R$ 118</td></tr>
+            <tr><td><b>Clínica Sorriso</b><div class="muted">Agenda e confirmação por WhatsApp</div></td><td><span class="chip">Protótipo</span></td><td class="nowrap"><span class="dot d-warn"></span>Em risco</td><td>Aprovação das telas<div class="muted num">09/12 · cliente sem resposta</div></td><td class="num">R$ 64</td></tr>
+            <tr><td><b>Auto Peças BR</b><div class="muted">Catálogo e orçamento</div></td><td><span class="chip">Spec</span></td><td class="nowrap"><span class="dot d-ok"></span>No prazo</td><td>Spec aprovada<div class="muted num">15/12</div></td><td class="num">R$ 22</td></tr>
+            <tr><td><b>Uzina (interno)</b><div class="muted">Onda 1 — ciclo de ponta a ponta</div></td><td><span class="chip">Verificação</span></td><td class="nowrap"><span class="dot d-danger"></span>Atrasado</td><td>Marco 1<div class="muted num">05/12 · gate falhou 2x</div></td><td class="num">R$ 108</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel feed">
+        <div class="pad between"><h2>Atualizações</h2><span class="muted" style="font-size:12px">geradas pelo writer, revisadas por você</span></div>
+        <div class="upd"><div class="row"><span class="dot d-warn"></span><b>Clínica Sorriso</b><span class="muted">hoje</span></div><div class="sec" style="margin-top:4px">Telas de agenda prontas. Aguardando a cliente aprovar 2 de 5 telas; sem resposta há 3 dias.</div><div class="row" style="margin-top:8px"><button type="button" class="btn sm">Copiar para WhatsApp</button><button type="button" class="btn sm">Editar</button></div></div>
+        <div class="upd"><div class="row"><span class="dot d-ok"></span><b>Padaria Pão Quente</b><span class="muted">ontem</span></div><div class="sec" style="margin-top:4px">Carrinho e cadastro entregues. PIX em construção, previsão mantida para 12/12.</div></div>
+        <div class="upd"><div class="row"><span class="dot d-neu"></span><b>Auto Peças BR</b><span class="muted">há 6 dias</span></div><div class="note" style="margin-top:6px">Atualização desatualizada: nenhuma nova há 6 dias.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ROADMAP -->
+  <section class="view" id="v-roadmap">
+    <div class="between"><h1>Roadmap de entregas</h1><span class="row"><span class="chip">Dez – Mar</span><span class="chip">Por cliente</span></span></div>
+    <div class="panel rm">
+      <div class="label muted" style="font-size:12px">Projeto</div>
+      <div class="months"><div>Dezembro</div><div>Janeiro</div><div>Fevereiro</div><div>Março</div></div>
+      <div class="label"><b>Pão Quente</b><div class="muted">3 entregas</div></div>
+      <div class="lane"><div class="today" style="left:4%"></div>
+        <div class="bar done" style="left:0;width:9%">Carrinho</div><div class="bar now" style="left:9.5%;width:12%">PIX</div><div class="bar" style="left:22%;width:20%">Painel da loja</div>
+        <div class="ms" style="left:41%" title="Go-live"></div></div>
+      <div class="label"><b>Clínica Sorriso</b><div class="muted">2 entregas</div></div>
+      <div class="lane"><div class="today" style="left:4%"></div>
+        <div class="bar risk" style="left:0;width:8%">Protótipo</div><div class="ms" style="left:7.5%" title="Aprovação das telas"></div><div class="bar" style="left:9%;width:30%">Agenda + WhatsApp</div></div>
+      <div class="label"><b>Auto Peças BR</b><div class="muted">spec</div></div>
+      <div class="lane"><div class="today" style="left:4%"></div>
+        <div class="bar now" style="left:0;width:12%">Spec + referências</div><div class="bar" style="left:13%;width:10%">Protótipo</div><div class="bar" style="left:24%;width:36%">Catálogo e orçamento</div></div>
+      <div class="label"><b>Uzina</b><div class="muted">interno</div></div>
+      <div class="lane"><div class="today" style="left:4%"></div>
+        <div class="bar risk" style="left:0;width:6%">Onda 1</div><div class="ms ok" style="left:5%" title="Marco 1"></div><div class="bar" style="left:7%;width:22%">Onda 2</div><div class="bar" style="left:30%;width:40%">Onda 3</div></div>
+    </div>
+    <div class="legend">Barras: entregas (borda verde = entregue, azul = em andamento, âmbar = em risco). Losangos: marcos (aprovação de protótipo, go-live). Linha cobre: hoje.</div>
+  </section>
+
+  <!-- QUADRO -->
+  <section class="view" id="v-quadro">
+    <div class="between"><h1>Quadro de tarefas</h1><span class="row"><span class="chip">Todos os projetos</span><span class="chip">Todos os agentes</span></span></div>
+    <div class="board">
+      <div class="col"><h3>Na fila <span class="num">3</span></h3>
+        <div class="card"><span class="muted mono">PQ-21 · Pão Quente</span><span class="t">Webhook de confirmação do PIX</span><div class="between"><span class="agent">claude</span><span class="muted num">prioridade 1</span></div></div>
+        <div class="card"><span class="muted mono">AP-03 · Auto Peças</span><span class="t">Buscar referências de catálogo</span><div class="between"><span class="agent">antigravity</span><span class="muted">designer</span></div></div>
+      </div>
+      <div class="col"><h3>Executando <span class="num">2</span></h3>
+        <div class="card"><span class="muted mono">PQ-19 · Pão Quente</span><span class="t">Tela de pagamento PIX</span><div class="between"><span class="agent">claude</span><span class="muted num">14 min</span></div><button type="button" class="btn sm">Ver ao vivo</button></div>
+        <div class="card"><span class="muted mono">UZ-31 · Uzina</span><span class="t">Retentativa do gate com backoff</span><div class="between"><span class="agent">antigravity</span><span class="muted num">3 min</span></div><button type="button" class="btn sm">Ver ao vivo</button></div>
+      </div>
+      <div class="col"><h3>Verificando <span class="num">1</span></h3>
+        <div class="card"><span class="muted mono">PQ-18 · Pão Quente</span><span class="t">Cálculo do frete por bairro</span><div class="muted" style="font-size:12px">build ok · testes 41/41 · AppSec rodando</div></div>
+      </div>
+      <div class="col"><h3>Em revisão <span class="num">1</span></h3>
+        <div class="card"><span class="muted mono">CS-07 · Clínica</span><span class="t">Lembrete de consulta D-1</span><div class="between"><span class="agent">opencode</span><span class="muted">revisor: antigravity</span></div></div>
+      </div>
+      <div class="col"><h3>Aguardando você <span class="num count hot">2</span></h3>
+        <div class="card" style="border-color:var(--warn)"><span class="muted mono">UZ-29 · Uzina</span><span class="t">Travada: loop no teste de fila</span><div class="muted" style="font-size:12px">mesma falha 3x seguidas</div><button type="button" class="btn sm">Decidir</button></div>
+        <div class="card" style="border-color:var(--warn)"><span class="muted mono">PQ-20 · Pão Quente</span><span class="t">Dependência nova suspeita</span><div class="muted" style="font-size:12px">pacote criado há 4 dias</div><button type="button" class="btn sm">Decidir</button></div>
+      </div>
+      <div class="col"><h3>Concluídas <span class="num">2</span></h3>
+        <div class="card"><span class="muted mono">PQ-17</span><span class="t">Cadastro de cliente</span><span class="muted" style="font-size:12px"><span class="dot d-ok"></span>na branch da entrega</span></div>
+        <div class="card"><span class="muted mono">CS-06</span><span class="t">Telas da agenda (protótipo)</span><span class="muted" style="font-size:12px"><span class="dot d-ok"></span>enviada ao cliente</span></div>
+      </div>
+    </div>
+    <div class="legend">Cada cartão mostra a próxima ação possível (padrão da Mastra Factory). A coluna "Aguardando você" é a única que pede o dono.</div>
+  </section>
+
+  <!-- AO VIVO -->
+  <section class="view" id="v-aovivo">
+    <div class="between"><h1>Execução ao vivo</h1><span class="row"><button type="button" class="btn">Abrir preview</button><button type="button" class="btn">Cancelar execução</button></span></div>
+    <div class="panel live">
+      <div>
+        <div class="runitem sel"><b>PQ-19</b> Tela de pagamento PIX<div class="muted mono">claude · builder · 14 min</div></div>
+        <div class="runitem"><b>UZ-31</b> Retentativa do gate<div class="muted mono">antigravity · builder · 3 min</div></div>
+        <div class="runitem"><b>PQ-18</b> Frete por bairro<div class="muted mono">gate · verificando</div></div>
+      </div>
+      <div>
+        <div class="ev"><span class="muted" style="font-size:12px">Tarefa</span><div>Implementar a tela de pagamento PIX conforme a tela 4 do protótipo aprovado e o requisito R-12 da spec.</div></div>
+        <div class="ev"><div class="tool">Leu 6 arquivos · buscou "qrcode" · 4 chamadas de ferramenta</div></div>
+        <div class="ev">Plano do agente
+          <div class="sec" style="margin-top:6px"><span class="dot d-ok"></span>Componente do QR Code<br><span class="dot d-ok"></span>Polling do status do pagamento<br><span class="dot d-info"></span>Estado de expiração (em andamento)<br><span class="dot d-neu"></span>Testes de aceitação de R-12</div></div>
+        <div class="ev"><div class="tool">Executou pnpm test checkout · 12 passaram · 1 falhou</div></div>
+        <div class="ev">Corrigindo o teste de expiração: o tempo limite vinha da configuração errada.</div>
+        <div class="ev"><div class="note">Test Lock: 9 testes existentes estão travados nesta tarefa. Alterá-los rejeita a execução.</div></div>
+      </div>
+      <div>
+        <div class="tabs"><span class="on">Mudanças <span class="num">5</span></span><span>Verificação</span><span>Uso</span></div>
+        <div class="file"><span>checkout/pix-qrcode.tsx</span><span class="num"><span class="plus">+142</span> <span class="minus">-0</span></span></div>
+        <div class="file"><span>checkout/use-pix-status.ts</span><span class="num"><span class="plus">+58</span> <span class="minus">-3</span></span></div>
+        <div class="file"><span>checkout/page.tsx</span><span class="num"><span class="plus">+21</span> <span class="minus">-9</span></span></div>
+        <div class="file"><span>tests/pix.test.ts</span><span class="num"><span class="plus">+64</span> <span class="minus">-0</span></span></div>
+        <div class="file"><span>lib/config.ts</span><span class="num"><span class="plus">+2</span> <span class="minus">-1</span></span></div>
+        <div class="tabs" style="margin-top:10px"><span class="on">Verificação (prévia)</span></div>
+        <div class="check"><span>Build</span><span><span class="dot d-ok"></span>ok</span></div>
+        <div class="check"><span>Testes</span><span><span class="dot d-danger"></span>12/13</span></div>
+        <div class="check"><span>Test Lock</span><span><span class="dot d-ok"></span>intacto</span></div>
+        <div class="check"><span>Dependências novas</span><span><span class="dot d-ok"></span>nenhuma</span></div>
+        <div class="check"><span>AppSec</span><span><span class="dot d-neu"></span>após o fim</span></div>
+        <div class="check"><span>Uso da janela</span><span class="num">Claude 62% · reinicia 18:00</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- DECISÕES -->
+  <section class="view" id="v-decisoes">
+    <div class="between"><h1>Caixa de decisões</h1><span class="muted">3 pendentes · média de 40 s por decisão</span></div>
+    <div class="dec">
+      <div class="panel">
+        <div class="decitem sel"><span class="dot d-warn"></span><b>Aprovar entrega</b> · Pão Quente<div class="muted">Carrinho e cadastro · risco baixo</div></div>
+        <div class="decitem"><span class="dot d-warn"></span><b>Destravar tarefa</b> · Uzina<div class="muted">UZ-29 em loop · 3 falhas iguais</div></div>
+        <div class="decitem"><span class="dot d-warn"></span><b>Aprovar dependência</b> · Pão Quente<div class="muted">pix-utils-br · criado há 4 dias</div></div>
+      </div>
+      <div class="panel pad" style="display:flex;flex-direction:column;gap:14px">
+        <div class="between"><h2>Aprovar entrega: Carrinho e cadastro</h2><span class="chip">Padaria Pão Quente</span></div>
+        <div class="kv">
+          <span class="muted">O que se pede</span><span>Liberar a entrega para a cliente aprovar no link de status.</span>
+          <span class="muted">Risco</span><span><span class="dot d-ok"></span>Baixo: sem migração destrutiva, sem dado pessoal novo.</span>
+          <span class="muted">Recomendação</span><span>Aprovar. Todos os checks passaram e o revisor não encontrou bloqueios.</span>
+          <span class="muted">Custo</span><span class="num">R$ 41 equivalentes · 38% da janela Claude</span>
+        </div>
+        <div class="panel">
+          <div class="check"><span>Build e testes</span><span><span class="dot d-ok"></span>ok · 41/41</span></div>
+          <div class="check"><span>Auditoria de testes</span><span><span class="dot d-ok"></span>0 testes vazios</span></div>
+          <div class="check"><span>Test Lock</span><span><span class="dot d-ok"></span>intacto</span></div>
+          <div class="check"><span>AppSec (SAST, segredos, dependências)</span><span><span class="dot d-ok"></span>0 alto · 2 baixos</span></div>
+          <div class="check"><span>Comparação com o protótipo</span><span><span class="dot d-neu"></span>não rodou (Onda 5)</span></div>
+          <div class="check"><span>Revisor (antigravity)</span><span><span class="dot d-ok"></span>aprovado com 1 sugestão</span></div>
+        </div>
+        <div class="row"><button type="button" class="btn primary">Aprovar entrega</button><button type="button" class="btn">Pedir ajuste</button><button type="button" class="btn">Ver diff</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- COTAS -->
+  <section class="view" id="v-cotas">
+    <div class="between"><h1>Agentes e cotas</h1><span class="muted">medido nesta máquina · limites configurados à mão</span></div>
+    <div class="panel">
+      <table>
+        <thead><tr><th>Perfil</th><th>Login</th><th>Janela atual</th><th>Semana</th><th>Previsão</th><th class="num">Fila</th></tr></thead>
+        <tbody>
+          <tr><td><b>Claude</b> <span class="muted">Pro</span><div class="muted mono">claude 2.x</div></td><td><span class="dot d-ok"></span>válido<div class="muted">token expira em 11 meses</div></td><td><div class="meter"><i class="w" style="width:62%"></i></div><span class="muted num">62% · reinicia 18:00</span></td><td><div class="meter"><i style="width:41%"></i></div><span class="muted num">41%</span></td><td class="num">acaba ~16:40 no ritmo atual</td><td class="num">3</td></tr>
+          <tr><td><b>Antigravity</b> <span class="muted">Google AI Pro</span><div class="muted mono">agy</div></td><td><span class="dot d-ok"></span>válido</td><td><div class="meter"><i style="width:31%"></i></div><span class="muted num">31%</span></td><td><div class="meter"><i style="width:22%"></i></div><span class="muted num">22%</span></td><td class="num">folga</td><td class="num">2</td></tr>
+          <tr><td><b>OpenCode</b> <span class="muted">Go</span><div class="muted mono">opencode</div></td><td><span class="dot d-ok"></span>válido</td><td><div class="meter"><i class="o" style="width:18%"></i></div><span class="muted num">US$ 2,20 de 12 (5 h)</span></td><td><div class="meter"><i style="width:9%"></i></div><span class="muted num">US$ 2,70 de 30</span></td><td class="num">folga · uso extra desligado</td><td class="num">1</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="panel">
+      <div class="pad"><h2>Política de roteamento</h2></div>
+      <table>
+        <thead><tr><th>Papel</th><th>Ordem de preferência</th><th>Regra</th></tr></thead>
+        <tbody>
+          <tr><td>builder</td><td class="mono">claude → antigravity → opencode</td><td class="muted">sem troca no meio da tarefa</td></tr>
+          <tr><td>reviewer</td><td class="mono">antigravity → opencode → claude</td><td class="muted">nunca o mesmo agente nem família do builder</td></tr>
+          <tr><td>designer</td><td class="mono">claude → antigravity</td><td class="muted">usa MCP de referências e Stitch</td></tr>
+          <tr><td>writer</td><td class="mono">opencode → antigravity</td><td class="muted">resumos e WhatsApp</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- PÁGINA DO CLIENTE -->
+  <section class="view" id="v-cliente">
+    <div class="between"><h1>Página do cliente (prévia)</h1><span class="row"><span class="muted mono">/s/k7Q2…</span><button type="button" class="btn">Copiar link</button></span></div>
+    <div class="client">
+      <div class="between"><div><div class="muted" style="font-size:12.5px">Clínica Sorriso · Duque de Caxias</div><h1 style="margin-top:2px">Agenda online e confirmação por WhatsApp</h1></div><span class="chip" style="color:inherit;border-color:var(--line)"><span class="dot d-warn"></span>Aguardando sua aprovação</span></div>
+      <div class="steps" style="margin-top:18px">
+        <div>1. Entendimento<br><span class="muted">concluído</span></div>
+        <div class="cur">2. Telas<br><span class="muted">sua vez</span></div>
+        <div>3. Construção<br><span class="muted">a partir de 16/12</span></div>
+        <div>4. Testes e segurança<br><span class="muted">janeiro</span></div>
+        <div>5. No ar<br><span class="muted">previsão 30/01</span></div>
+      </div>
+      <h2 style="margin:22px 0 10px">Telas para aprovar <span class="muted" style="font-weight:400">· 1 de 3 aprovada</span></h2>
+      <div class="screens">
+        <div class="shot"><div class="frame"><div class="blk h"></div><div class="blk"></div><div class="blk" style="width:80%"></div><div class="blk btn2"></div></div><div class="pad between"><span>Escolher horário</span><span class="pin">2</span></div><div class="pad row" style="padding-top:0"><button type="button" class="btn primary sm">Aprovar tela</button><button type="button" class="btn sm">Pedir ajuste</button></div></div>
+        <div class="shot"><div class="frame"><div class="blk h" style="width:45%"></div><div class="blk"></div><div class="blk"></div><div class="blk" style="width:50%"></div></div><div class="pad between"><span>Confirmação</span><span class="muted"><span class="dot d-ok"></span>aprovada</span></div></div>
+        <div class="shot"><div class="frame"><div class="blk h" style="width:70%"></div><div class="blk" style="width:90%"></div><div class="blk btn2" style="width:50%"></div></div><div class="pad between"><span>Lembrete no WhatsApp</span><span class="pin">1</span></div><div class="pad row" style="padding-top:0"><button type="button" class="btn sm">Ver comentários</button></div></div>
+      </div>
+      <div class="panel pad" style="margin-top:18px"><b>Última atualização</b> <span class="muted">· hoje</span><p style="margin:6px 0 0">As telas da agenda estão prontas para sua avaliação. Toque em cada tela para ver no celular e deixar comentários no ponto exato. Assim que aprovar, começamos a construção.</p></div>
+      <div class="panel pad" style="margin-top:12px"><b>Segurança</b> <span class="muted">· aparece a partir da fase 4: resumo dos testes de segurança e da LGPD, sem detalhes técnicos.</span></div>
+    </div>
+    <div class="legend">Tela clara de propósito: é a superfície do cliente. Sem custos, branches, logs ou nomes de agentes (barreira de domínio do /exec do v1).</div>
+  </section>
+
+  <!-- ===================== JORNADA ===================== -->
+
+  <!-- MAPA DA JORNADA -->
+  <section class="view" id="v-fluxo">
+    <div class="between"><h1>Mapa da jornada</h1><span class="muted">dois começos, um caminho só, e a operação alimentando novas entregas</span></div>
+    <div class="panel pad flow">
+      <svg viewBox="0 0 1090 440" role="img" aria-label="Fluxo: ideia ou sistema existente, entrevista ou raio-x, spec, protótipo, plano, construção, entrega aprovada, publicação e operação, que volta para a spec como nova entrega">
+        <defs>
+          <marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z" class="fx-ah"/></marker>
+          <marker id="ahl" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8z" class="fx-ahl"/></marker>
+        </defs>
+        <rect class="fx-entry" x="20" y="30" width="150" height="58" rx="9"/><text class="fx-t" x="32" y="54">Tenho uma ideia</text><text class="fx-s" x="32" y="73">conversa, áudio, prints</text>
+        <rect class="fx-box" x="200" y="30" width="150" height="58" rx="9"/><text class="fx-t" x="212" y="54">Entrevista</text><text class="fx-s" x="212" y="73">uma pergunta por vez</text>
+        <rect class="fx-entry" x="20" y="200" width="150" height="58" rx="9"/><text class="fx-t" x="32" y="224">Sistema existente</text><text class="fx-s" x="32" y="243">repositório do cliente</text>
+        <rect class="fx-box" x="200" y="200" width="150" height="58" rx="9"/><text class="fx-t" x="212" y="224">Raio-X do código</text><text class="fx-s" x="212" y="243">mapa, saúde, onde parou</text>
+        <rect class="fx-box" x="380" y="115" width="150" height="58" rx="9"/><text class="fx-t" x="392" y="139">Spec (OpenSpec)</text><text class="fx-s" x="392" y="158">requisitos e escopo</text>
+        <rect class="fx-box" x="560" y="115" width="150" height="58" rx="9"/><text class="fx-t" x="572" y="139">Protótipo</text><text class="fx-s" x="572" y="158">referências e telas</text>
+        <rect class="fx-box" x="740" y="115" width="150" height="58" rx="9"/><text class="fx-t" x="752" y="139">Plano</text><text class="fx-s" x="752" y="158">entregas e tarefas</text>
+        <rect class="fx-box" x="920" y="115" width="150" height="58" rx="9"/><text class="fx-t" x="932" y="139">Construção</text><text class="fx-s" x="932" y="158">agentes + Verify Gate</text>
+        <rect class="fx-box" x="920" y="330" width="150" height="58" rx="9"/><text class="fx-t" x="932" y="354">Entrega aprovada</text><text class="fx-s" x="932" y="373">pelo cliente, no link</text>
+        <rect class="fx-box" x="740" y="330" width="150" height="58" rx="9"/><text class="fx-t" x="752" y="354">Publicação</text><text class="fx-s" x="752" y="373">homologação, produção</text>
+        <rect class="fx-op" x="560" y="330" width="150" height="58" rx="9"/><text class="fx-t" x="572" y="354">Operação</text><text class="fx-s" x="572" y="373">no ar, erros, relatório</text>
+        <path class="fx-line" d="M170 59 H198" marker-end="url(#ah)"/>
+        <path class="fx-line" d="M170 229 H198" marker-end="url(#ah)"/>
+        <path class="fx-line" d="M350 59 H364 V144 H378" marker-end="url(#ah)"/>
+        <path class="fx-line" d="M350 229 H364 V144"/>
+        <text class="fx-s" x="214" y="282">+ entrevista só das lacunas</text>
+        <path class="fx-line" d="M530 144 H558" marker-end="url(#ah)"/>
+        <path class="fx-line" d="M710 144 H738" marker-end="url(#ah)"/>
+        <path class="fx-line" d="M890 144 H918" marker-end="url(#ah)"/>
+        <path class="fx-line" d="M995 173 V328" marker-end="url(#ah)"/>
+        <path class="fx-line" d="M920 359 H892" marker-end="url(#ah)"/>
+        <path class="fx-line" d="M740 359 H712" marker-end="url(#ah)"/>
+        <path class="fx-loop" d="M560 359 H455 V176" marker-end="url(#ahl)"/>
+        <text class="fx-ll" x="466" y="292">pedidos e alertas</text><text class="fx-ll" x="466" y="308">viram nova entrega</text>
+        <rect class="fx-gate" x="-5" y="-5" width="10" height="10" transform="translate(545 144) rotate(45)"/>
+        <rect class="fx-gate" x="-5" y="-5" width="10" height="10" transform="translate(725 144) rotate(45)"/>
+        <rect class="fx-gate" x="-5" y="-5" width="10" height="10" transform="translate(905 144) rotate(45)"/>
+        <rect class="fx-gate" x="-5" y="-5" width="10" height="10" transform="translate(995 250) rotate(45)"/>
+        <rect class="fx-gate" x="-5" y="-5" width="10" height="10" transform="translate(905 359) rotate(45)"/>
+        <text class="fx-gl" x="545" y="194" text-anchor="middle">você aprova a spec</text>
+        <text class="fx-gl" x="725" y="194" text-anchor="middle">cliente aprova as telas</text>
+        <text class="fx-gl" x="905" y="194" text-anchor="middle">você aprova o plano</text>
+        <text class="fx-gl" x="983" y="254" text-anchor="end">você e o cliente aprovam a entrega</text>
+        <text class="fx-gl" x="905" y="414" text-anchor="middle">você autoriza a publicação</text>
+      </svg>
+    </div>
+    <div class="legend">Losango âmbar: ponto em que uma pessoa decide (o sistema nunca passa dali sozinho). Contorno tracejado: por onde o projeto entra. Linha azul: a operação gera novas entregas, que voltam para a spec sem pular etapas.</div>
+    <div class="panel">
+      <div class="pad"><h2>Quem faz o quê em cada etapa</h2></div>
+      <table>
+        <thead><tr><th>Etapa</th><th>Você</th><th>Cliente</th><th>Agentes</th><th>Tela</th></tr></thead>
+        <tbody>
+          <tr><td><b>Entrevista</b></td><td>conduz ou acompanha</td><td>responde ao vivo ou por link</td><td class="sec">planner pergunta e preenche a ficha</td><td><button type="button" class="btn sm" data-go="entrevista">Entrevista</button></td></tr>
+          <tr><td><b>Raio-X</b></td><td>conecta o repositório</td><td>dá o acesso</td><td class="sec">leem o código, rodam no sandbox, mapeiam</td><td><button type="button" class="btn sm" data-go="raiox">Raio-X</button></td></tr>
+          <tr><td><b>Spec e plano</b></td><td>aprova</td><td>vê o resumo e o roadmap</td><td class="sec">planner escreve a spec e quebra em entregas</td><td><button type="button" class="btn sm" data-go="projeto">Projeto</button></td></tr>
+          <tr><td><b>Protótipo</b></td><td>aprova direção e telas</td><td>comenta e aprova tela por tela</td><td class="sec">designer</td><td><button type="button" class="btn sm" data-go="cliente">Página do cliente</button></td></tr>
+          <tr><td><b>Construção</b></td><td>decide só as exceções</td><td>acompanha pelo link</td><td class="sec">tester, builder, reviewer</td><td><button type="button" class="btn sm" data-go="decisoes">Decisões</button></td></tr>
+          <tr><td><b>Publicação</b></td><td>autoriza</td><td>testa na homologação e aprova</td><td class="sec">writer prepara as notas; o worker publica</td><td><button type="button" class="btn sm" data-go="publicacao">Publicação</button></td></tr>
+          <tr><td><b>Operação</b></td><td>recebe alertas e o relatório</td><td>pede mudanças pelo link</td><td class="sec">investigam erros e propõem a correção</td><td><button type="button" class="btn sm" data-go="operacao">Operação</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- NOVO PROJETO -->
+  <section class="view" id="v-novo">
+    <div class="between"><h1>Novo projeto</h1><span class="muted">nada é construído antes de você aprovar a spec</span></div>
+    <div class="panel pad form">
+      <label class="field">Cliente<span class="input">Auto Peças BR · Belford Roxo</span></label>
+      <label class="field">Nome do projeto<span class="input">Catálogo e orçamento</span></label>
+    </div>
+    <h2>Como o projeto começa?</h2>
+    <div class="choices" role="group" aria-label="Como o projeto começa">
+      <button type="button" class="choice" aria-pressed="true" data-next="entrevista" data-label="Começar entrevista"><b>Tenho uma ideia</b><span class="sec">Conversa guiada: o planner pergunta uma coisa de cada vez até o escopo ficar claro. Sai uma proposta de spec.</span><span class="muted" style="font-size:12px">15 a 40 min · pode pausar e continuar</span></button>
+      <button type="button" class="choice" aria-pressed="false" data-next="raiox" data-label="Conectar e analisar"><b>Já existe um sistema</b><span class="sec">Conecte o repositório. A fábrica faz um raio-x: o que existe, em que estado, onde parou e o que falta. Depois, entrevista só das lacunas.</span><span class="muted" style="font-size:12px">diagnóstico em ~20 min · só leitura</span></button>
+      <button type="button" class="choice" aria-pressed="false" data-next="entrevista" data-label="Importar e completar"><b>Já tenho um documento</b><span class="sec">Proposta comercial, PDF, prints ou a conversa do WhatsApp com o cliente. O planner monta a ficha e pergunta só o que faltar.</span><span class="muted" style="font-size:12px">a entrevista fica mais curta</span></button>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <div class="pad"><h2>Quem participa da entrevista</h2></div>
+        <div class="radio sel"><i></i><div><b>Eu e o cliente, ao vivo</b><div class="muted">Linguagem de cliente, sem termos técnicos. Boa para a reunião de descoberta, presencial ou por vídeo.</div></div></div>
+        <div class="radio"><i></i><div><b>Só eu</b><div class="muted">Você prepara o escopo antes da reunião; as dúvidas que só o cliente responde ficam marcadas.</div></div></div>
+        <div class="radio"><i></i><div><b>Enviar as perguntas por link</b><div class="muted">O cliente responde no ritmo dele, pelo celular, na mesma página de status do projeto.</div></div></div>
+      </div>
+      <div class="panel pad" style="display:flex;flex-direction:column;gap:12px">
+        <h2>Material de partida <span class="muted" style="font-weight:400">· opcional</span></h2>
+        <div class="drop">Arraste prints, PDF ou fotos de rascunho<br>ou cole aqui a conversa do WhatsApp com o cliente</div>
+        <div class="muted" style="font-size:12.5px">A receita (SaaS web, site, automação) é sugerida pelo planner ao fim da entrevista; você confirma.</div>
+      </div>
+    </div>
+    <div class="row"><button type="button" class="btn primary" id="novo-go" data-go="entrevista">Começar entrevista</button><button type="button" class="btn" data-go="portfolio">Cancelar</button></div>
+  </section>
+
+  <!-- ENTREVISTA -->
+  <section class="view" id="v-entrevista">
+    <div class="between"><div><div class="muted" style="font-size:12.5px">Auto Peças BR · Catálogo e orçamento</div><h1>Entrevista da ideia</h1></div><span class="row"><span class="chip">Eu e o cliente, ao vivo</span><span class="chip">planner · claude</span><button type="button" class="btn">Pausar</button></span></div>
+    <div class="iv">
+      <div class="panel">
+        <div class="chat">
+          <div class="msg"><div class="who">planner</div>Conte a ideia do jeito que contaria a um amigo: o que a loja quer resolver?</div>
+          <div class="msg me"><div class="who">resposta</div>Os mecânicos mandam foto da peça no WhatsApp e a gente perde muito tempo procurando no estoque e montando orçamento. Queria um catálogo onde o mecânico acha a peça e já pede o orçamento.</div>
+          <div class="msg"><div class="who">planner</div>Entendi: catálogo com pedido de orçamento, para mecânicos (não para o consumidor final). Anotei <b>problema</b> e <b>público</b> na ficha.</div>
+          <div class="msg me"><div class="who">resposta</div>Isso. E tem que ficar pronto antes de março, que é quando começa o movimento.</div>
+          <div class="msg"><div class="who">planner</div>Anotei o prazo. Agora a parte que mais pesa no custo do projeto:</div>
+          <div class="ask">
+            <div class="between"><b>Como o mecânico procura a peça hoje?</b><span class="muted num" style="font-size:12px">pergunta 6</span></div>
+            <div class="muted" style="font-size:12.5px">Por que pergunto: isso define a busca do catálogo. Buscar por código é simples; por modelo do carro exige uma tabela de compatibilidade; por foto é outro projeto.</div>
+            <div class="opts" role="group" aria-label="Opções de resposta">
+              <button type="button" class="opt" aria-pressed="true">Código do fabricante</button>
+              <button type="button" class="opt" aria-pressed="true">Marca, modelo e ano do carro</button>
+              <button type="button" class="opt" aria-pressed="false">Foto da peça</button>
+              <button type="button" class="opt" aria-pressed="false">Não sei, decidir depois</button>
+            </div>
+            <div class="row"><span class="input" style="flex:1">Ou responda com suas palavras…</span><button type="button" class="btn primary">Responder</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="panel cov">
+        <div class="pad between"><h2>Ficha do projeto</h2><span class="muted num" style="font-size:12px">3 de 8 claros · 2 parciais</span></div>
+        <div class="pad" style="padding-top:0"><div class="bar2"><i style="width:38%"></i></div></div>
+        <div class="c"><b>Problema</b><span class="nowrap"><span class="dot d-ok"></span>claro</span><span class="v">Orçamento pelo WhatsApp é lento e manual</span></div>
+        <div class="c"><b>Público</b><span class="nowrap"><span class="dot d-ok"></span>claro</span><span class="v">Mecânicos da região (B2B)</span></div>
+        <div class="c"><b>Prazo e orçamento</b><span class="nowrap"><span class="dot d-ok"></span>claro</span><span class="v">Antes de março · até R$ 15 mil</span></div>
+        <div class="c"><b>Funcionalidades do MVP</b><span class="nowrap"><span class="dot d-info"></span>parcial</span><span class="v">Catálogo, busca, pedido de orçamento</span></div>
+        <div class="c"><b>Integrações</b><span class="nowrap"><span class="dot d-info"></span>parcial</span><span class="v">WhatsApp para enviar o orçamento; estoque hoje em planilha</span></div>
+        <div class="c"><b>Fora do escopo</b><span class="nowrap"><span class="dot d-neu"></span>falta</span><span class="v miss">essencial para gerar a spec</span></div>
+        <div class="c"><b>Dados pessoais e LGPD</b><span class="nowrap"><span class="dot d-neu"></span>falta</span><span class="v miss">cadastro de mecânicos: CPF ou CNPJ?</span></div>
+        <div class="c"><b>Referências visuais</b><span class="nowrap"><span class="dot d-neu"></span>falta</span><span class="v miss">pode ficar para o Estúdio de Protótipos</span></div>
+        <div class="c"><b>Suposições</b><span class="nowrap"><span class="dot d-warn"></span>1</span><span class="v">No MVP, o estoque continua na planilha (importação diária)</span></div>
+        <div class="pad between" style="border-top:1px solid var(--border-subtle)"><span class="muted" style="font-size:12.5px">Faltam 2 itens essenciais</span><button type="button" class="btn" data-go="projeto">Gerar proposta de spec</button></div>
+      </div>
+    </div>
+    <div class="legend">Padrões: perguntas uma por vez com o porquê (Lovable e Replit no modo plano), ficha com cobertura claro / parcial / falta (verificação de ambiguidade do Spec Kit), nada muda no código antes da aprovação. "Não sei" vira suposição registrada, não bloqueio.</div>
+  </section>
+
+  <!-- RAIO-X -->
+  <section class="view" id="v-raiox">
+    <div class="between"><div><div class="muted" style="font-size:12.5px">Mercadinho Bom Preço · São João de Meriti</div><h1>Raio-X: estoque e caixa</h1></div><span class="row"><span class="chip">GitHub · só leitura</span><span class="chip"><span class="dot d-ok"></span>rodado no sandbox</span><span class="chip num">18 min</span></span></div>
+    <div class="panel kpis">
+      <div class="kpi"><span class="muted">Stack</span><b style="font-size:17px">Laravel 8 · PHP 7.4</b><span class="muted">MySQL · Blade · jQuery</span></div>
+      <div class="kpi"><span class="muted">Tamanho</span><b class="num">38 mil linhas</b><span class="muted num">212 arquivos · 6 módulos</span></div>
+      <div class="kpi"><span class="muted">Testes</span><b class="num">~4%</b><span class="muted">3 arquivos, só login</span></div>
+      <div class="kpi"><span class="muted">Último commit</span><b class="num">há 5 meses</b><span class="muted">outro fornecedor</span></div>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <div class="pad between"><h2>Mapa do sistema</h2><button type="button" class="btn sm">Abrir wiki do sistema</button></div>
+        <table>
+          <thead><tr><th>Módulo</th><th>Estado</th><th>Observação</th></tr></thead>
+          <tbody>
+            <tr><td><b>Produtos</b><div class="muted">cadastro e preços</div></td><td class="nowrap"><span class="dot d-ok"></span>completo</td><td class="sec">sem testes</td></tr>
+            <tr><td><b>Estoque</b><div class="muted">entradas, saídas, inventário</div></td><td class="nowrap"><span class="dot d-ok"></span>completo</td><td class="sec">regra de inventário só no código, sem documentação</td></tr>
+            <tr><td><b>Caixa</b><div class="muted">PDV no navegador</div></td><td class="nowrap"><span class="dot d-warn"></span>lento</td><td class="sec">consulta de vendas sem índice</td></tr>
+            <tr><td><b>NFC-e</b><div class="muted">emissão de nota</div></td><td class="nowrap"><span class="dot d-info"></span>pela metade</td><td class="sec">branch <span class="mono">feature/nfce</span>, ~60%, parada</td></tr>
+            <tr><td><b>Relatórios</b><div class="muted">vendas e margem</div></td><td class="nowrap"><span class="dot d-warn"></span>só a tela</td><td class="sec">tela pronta, sem consulta por trás</td></tr>
+            <tr><td><b>Usuários</b><div class="muted">login e permissões</div></td><td class="nowrap"><span class="dot d-danger"></span>inseguro</td><td class="sec">senhas guardadas com MD5</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel tl">
+        <div class="pad"><h2>Onde parou</h2></div>
+        <div class="it"><span class="muted num">jul/26</span><span>Último commit na <span class="mono">main</span>: ajuste de preço promocional</span></div>
+        <div class="it"><span class="muted num">jun/26</span><span><span class="mono">feature/nfce</span> com 41 commits, nunca mesclada</span></div>
+        <div class="it"><span class="muted">código</span><span>23 TODO/FIXME, 9 deles na NFC-e</span></div>
+        <div class="it"><span class="muted">banco</span><span>2 migrações que nenhum código usa</span></div>
+        <div class="it"><span class="muted">docs</span><span>README desatualizado: a instalação só funcionou com 2 ajustes</span></div>
+      </div>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <div class="pad"><h2>Como continuar <span class="muted" style="font-weight:400">· proposta de entregas</span></h2></div>
+        <table>
+          <tbody>
+            <tr><td class="num muted">E0</td><td><b>Rede de segurança</b><div class="muted">testes de caracterização de caixa e estoque, build reproduzível, senhas e segredos trocados</div></td><td><span class="chip">obrigatória antes de mudar</span></td></tr>
+            <tr><td class="num muted">E1</td><td><b>Terminar a NFC-e</b><div class="muted">retomar a branch e conferir com as regras fiscais atuais</div></td><td><span class="chip">pergunta ao cliente</span></td></tr>
+            <tr><td class="num muted">E2</td><td><b>Relatórios de vendas e margem</b><div class="muted">a tela já existe</div></td><td></td></tr>
+            <tr><td class="num muted">E3</td><td><b>Atualizar Laravel e PHP</b><div class="muted">só depois da E0</div></td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel">
+        <div class="pad"><h2>Riscos encontrados</h2></div>
+        <div class="check"><span><span class="dot d-danger"></span>Senha do banco no histórico do Git</span><span class="muted">trocar já</span></div>
+        <div class="check"><span><span class="dot d-danger"></span>Senhas de usuários com MD5</span><span class="muted">E0</span></div>
+        <div class="check"><span><span class="dot d-warn"></span>2 dependências com falha alta</span><span class="muted num">de 14 antigas</span></div>
+        <div class="check"><span><span class="dot d-ok"></span>Build reproduzido no sandbox</span><span class="muted">2 ajustes</span></div>
+      </div>
+    </div>
+    <div class="panel pad between">
+      <div><b>Próximo passo: entrevista das lacunas</b><div class="muted">6 perguntas geradas a partir do raio-x, por exemplo: "A NFC-e ainda é prioridade? A branch está 60% pronta."</div></div>
+      <span class="row"><button type="button" class="btn">Relatório para o cliente (PDF)</button><button type="button" class="btn primary" data-go="entrevista">Começar entrevista das lacunas</button></span>
+    </div>
+    <div class="legend">Padrões: wiki gerada do repositório com mapa e diagramas (DeepWiki do Devin), arqueologia pelo histórico do Git, testes de caracterização antes de qualquer alteração (princípio do v1). Repositório de origem desconhecida só roda no sandbox (S5.1). O relatório do raio-x também serve como proposta comercial.</div>
+  </section>
+
+  <!-- PROJETO -->
+  <section class="view" id="v-projeto">
+    <div class="between"><div><div class="muted" style="font-size:12.5px">Padaria Pão Quente · Nova Iguaçu</div><h1>Encomendas online</h1></div><span class="row"><span class="chip">SaaS web</span><span class="chip">marcha: supervisionado</span><span class="chip"><span class="dot d-ok"></span>no prazo</span><button type="button" class="btn" data-go="cliente">Página do cliente</button></span></div>
+    <div class="life" aria-label="Ciclo de vida do projeto">
+      <div><b><span class="dot d-ok"></span>Entrevista</b><span class="num">08/11</span></div>
+      <div><b><span class="dot d-ok"></span>Spec</b><span class="num">12/11 · 12 req.</span></div>
+      <div><b><span class="dot d-ok"></span>Protótipo</b><span class="num">20/11 · 6 telas</span></div>
+      <div><b><span class="dot d-ok"></span>Plano</b><span class="num">22/11 · 3 entregas</span></div>
+      <div class="cur"><b><span class="dot d-info"></span>Construção</b><span class="num">entrega 2 de 3</span></div>
+      <div class="next"><b>Publicação</b><span class="num">1ª parte 15/12</span></div>
+      <div class="next"><b>Operação</b><span>plano mensal</span></div>
+    </div>
+    <div class="tabs" style="padding:0"><span class="on">Visão geral</span><span>Spec</span><span>Protótipo</span><span>Plano</span><span>Ambientes</span><span>Diário</span></div>
+    <div class="grid2">
+      <div class="panel">
+        <table>
+          <thead><tr><th>Entrega</th><th>Estado</th><th>Data</th><th>Evidência</th></tr></thead>
+          <tbody>
+            <tr><td><b>Carrinho e cadastro</b></td><td class="nowrap"><span class="dot d-ok"></span>aprovada pelo cliente</td><td class="num">28/11</td><td class="muted">pacote #12</td></tr>
+            <tr><td><b>Pagamento PIX</b><div class="muted num">3 de 5 tarefas</div></td><td class="nowrap"><span class="dot d-info"></span>em construção</td><td class="num">12/12</td><td class="muted">parcial</td></tr>
+            <tr><td><b>Painel da loja</b></td><td class="nowrap"><span class="dot d-neu"></span>planejada</td><td class="num">20/01</td><td class="muted">—</td></tr>
+            <tr><td class="muted">Marco: 1ª publicação</td><td class="nowrap muted">carrinho, cadastro e PIX</td><td class="num">15/12</td><td class="muted">checklist de publicação</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel">
+        <div class="pad"><h2>Agora</h2><p class="sec" style="margin:6px 0 0">PIX avançando: QR Code e consulta de status prontos, falta a expiração. Uma dependência nova espera sua decisão.</p></div>
+        <div class="check"><span>Precisa de você</span><span><span class="dot d-warn"></span>1 decisão</span></div>
+        <div class="check"><span>Cliente</span><span class="muted">abriu o link há 2 dias</span></div>
+        <div class="check"><span>IA no projeto (mês)</span><span class="num">R$ 118</span></div>
+        <div class="check" style="border-bottom:0"><span>Contrato · margem estimada</span><span class="num">R$ 9.800 · 71%</span></div>
+      </div>
+    </div>
+    <div class="panel tl">
+      <div class="pad"><h2>Diário do projeto</h2></div>
+      <div class="it"><span class="muted num">02/12</span><span>Tarefa PQ-16 (QR Code do PIX) concluída e mesclada na entrega "Pagamento PIX"</span></div>
+      <div class="it"><span class="muted num">28/11</span><span>Cliente aprovou "Carrinho e cadastro" pelo link (nome digitado, data e IP registrados)</span></div>
+      <div class="it"><span class="muted num">20/11</span><span>Protótipo aprovado pela cliente: 6 telas, 4 comentários resolvidos</span></div>
+      <div class="it"><span class="muted num">12/11</span><span>Spec aprovada: 12 requisitos, 3 fora do escopo, 1 suposição</span></div>
+      <div class="it"><span class="muted num">08/11</span><span>Entrevista concluída com a cliente: 14 perguntas, 38 min</span></div>
+    </div>
+  </section>
+
+  <!-- PUBLICAÇÃO -->
+  <section class="view" id="v-publicacao">
+    <div class="between"><div><div class="muted" style="font-size:12.5px">Padaria Pão Quente · Encomendas online</div><h1>Publicação</h1></div><span class="row"><span class="chip">cenário de 14/12</span><span class="chip">via Coolify ou Dokploy (a decidir)</span><span class="chip">servidor da operação</span></span></div>
+    <div class="envs">
+      <div class="panel env"><div class="between"><b>Preview</b><span class="nowrap"><span class="dot d-ok"></span>no ar</span></div><span class="muted mono">entrega/pix</span><span class="muted">um por branch de entrega · some ao mesclar</span></div>
+      <div class="panel env"><div class="between"><b>Homologação</b><span class="nowrap"><span class="dot d-ok"></span>no ar</span></div><span class="mono num">v0.9.0 · a1f3c9</span><span class="muted">cliente testando desde 13/12</span></div>
+      <div class="panel env"><div class="between"><b>Produção</b><span class="nowrap"><span class="dot d-neu"></span>ainda não publicada</span></div><span class="mono">paoquente.com.br</span><span class="muted">domínio e HTTPS prontos</span></div>
+    </div>
+    <div class="panel">
+      <div class="pad between"><h2>Checklist de go-live</h2><span class="muted num">12 ok · 1 risco aceito · 1 em verificação</span></div>
+      <div class="cl">
+        <div class="g"><h3>Qualidade</h3>
+          <div class="check"><span>Verify Gate da versão</span><span><span class="dot d-ok"></span>ok</span></div>
+          <div class="check"><span>Cliente aprovou na homologação</span><span><span class="dot d-ok"></span>14/12 10:05</span></div>
+          <div class="check"><span>Comparação com o protótipo</span><span><span class="dot d-ok"></span>6 de 6 telas</span></div>
+          <div class="check"><span>Migrações reversíveis</span><span><span class="dot d-ok"></span>ok</span></div>
+        </div>
+        <div class="g"><h3>Segurança</h3>
+          <div class="check"><span>Ataques automatizados</span><span><span class="dot d-ok"></span>0 alto</span></div>
+          <div class="check"><span>Red Team</span><span><span class="dot d-warn"></span>1 médio aceito</span></div>
+          <div class="check"><span>ASVS 5.0 nível 2</span><span><span class="dot d-ok"></span>38 de 40</span></div>
+          <div class="check"><span>LGPD</span><span><span class="dot d-ok"></span>ok</span></div>
+          <div class="check"><span>Segredos de produção no cofre</span><span><span class="dot d-ok"></span>ok</span></div>
+        </div>
+        <div class="g"><h3>Operação</h3>
+          <div class="check"><span>Backup e restauração testada</span><span><span class="dot d-ok"></span>ok</span></div>
+          <div class="check"><span>Monitor de disponibilidade</span><span><span class="dot d-ok"></span>pronto</span></div>
+          <div class="check"><span>Captura de erros</span><span><span class="dot d-ok"></span>pronta</span></div>
+          <div class="check"><span>Plano de volta</span><span><span class="dot d-ok"></span>1 clique</span></div>
+          <div class="check"><span>DNS propagado</span><span><span class="dot d-info"></span>verificando</span></div>
+        </div>
+      </div>
+      <div class="pad between" style="border-top:1px solid var(--border-subtle)"><span class="muted" style="font-size:12.5px">Publicar vira a decisão "autorizar publicação". Nada vai para produção sem você.</span><span class="row"><button type="button" class="btn">Agendar para 15/12 06:00</button><button type="button" class="btn primary">Publicar em produção</button></span></div>
+    </div>
+    <div class="panel">
+      <div class="pad"><h2>Histórico de publicações</h2></div>
+      <table>
+        <thead><tr><th>Versão</th><th>Ambiente</th><th>Quando</th><th>Resultado</th><th>Notas para o cliente</th><th></th></tr></thead>
+        <tbody>
+          <tr><td class="mono">v0.9.0</td><td>homologação</td><td class="num">13/12 09:40</td><td class="nowrap"><span class="dot d-ok"></span>no ar</td><td class="sec">Carrinho, cadastro e PIX em teste</td><td></td></tr>
+          <tr><td class="mono">v0.8.2</td><td>homologação</td><td class="num">28/11 16:40</td><td class="nowrap"><span class="dot d-ok"></span>substituída</td><td class="sec">Correções pedidas pela cliente</td><td><button type="button" class="btn sm">Voltar para esta</button></td></tr>
+          <tr><td class="mono">v0.8.1</td><td>homologação</td><td class="num">27/11 11:15</td><td class="nowrap"><span class="dot d-danger"></span>falhou no teste de saúde</td><td class="sec">voltou sozinha para a v0.8.0</td><td></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- OPERAÇÃO -->
+  <section class="view" id="v-operacao">
+    <div class="between"><h1>Operação</h1><span class="muted">sistemas entregues e no ar</span></div>
+    <div class="panel kpis">
+      <div class="kpi"><span class="muted">Sistemas no ar</span><b class="num">2</b><span class="muted">+1 em 15/12</span></div>
+      <div class="kpi"><span class="muted">Disponibilidade (30 dias)</span><b class="num">99,93%</b><span class="muted">1 queda de 22 min</span></div>
+      <div class="kpi"><span class="muted">Alertas abertos</span><b class="num">2</b><span class="muted">1 com correção pronta</span></div>
+      <div class="kpi"><span class="muted">Plano de manutenção</span><b class="num">R$ 1.200</b><span class="muted">por mês · 2 clientes</span></div>
+    </div>
+    <div class="panel">
+      <table>
+        <thead><tr><th>Sistema</th><th>Últimos 30 dias</th><th class="num">Resposta (p95)</th><th class="num">Erros 24 h</th><th>Última publicação</th><th>Certificado · backup</th></tr></thead>
+        <tbody>
+          <tr><td><b>Pizzaria Forno de Barro</b><div class="muted">cardápio e pedidos · desde ago</div></td><td><div class="ubars" data-w="11" data-x="29" aria-label="29 dias ok, 1 instável, 1 com queda"></div></td><td class="num">420 ms</td><td class="num nowrap"><span class="dot d-danger"></span>37</td><td class="num">hoje 08:50 · v2.3.1</td><td class="muted num">71 dias · ok hoje</td></tr>
+          <tr><td><b>Contábil Silva</b><div class="muted">portal do cliente · desde out</div></td><td><div class="ubars" data-w="" data-x="" aria-label="30 dias ok"></div></td><td class="num">310 ms</td><td class="num nowrap"><span class="dot d-ok"></span>0</td><td class="num">25/11 · v1.4.0</td><td class="muted num">43 dias · ok hoje</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <div class="pad between"><h2>Alertas que viraram tarefas</h2><span class="muted" style="font-size:12px">sinal, investigação, correção, decisão</span></div>
+        <div class="alert">
+          <div class="between"><span><span class="dot d-danger"></span><b>Erro novo em /pedido/finalizar</b> · Forno de Barro</span><span class="muted num">desde 09:12</span></div>
+          <div class="sec">37 ocorrências depois da publicação da v2.3.1. Pedidos com PIX falham ao calcular o troco.</div>
+          <div class="chain"><span>tarefa PF-44 criada</span><span>causa provável: troco nulo com PIX</span><span>correção pronta, testes passando</span><span><b>espera você</b></span></div>
+          <div class="row"><button type="button" class="btn primary sm" data-go="decisoes">Ver decisão</button><button type="button" class="btn sm">Voltar para a v2.3.0</button></div>
+        </div>
+        <div class="alert">
+          <div class="between"><span><span class="dot d-warn"></span><b>Dependência com falha alta</b> · Contábil Silva</span><span class="muted">ontem</span></div>
+          <div class="chain"><span>alerta do OSV</span><span>tarefa CS-12 na fila</span><span>atualização de versão menor</span></div>
+        </div>
+        <div class="alert">
+          <div class="between"><span><span class="dot d-ok"></span>Varredura semanal de segurança</span><span class="muted">domingo</span></div>
+          <div class="muted">2 sistemas · 0 alto · 1 baixo novo (registrado)</div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="pad"><h2>Relatório mensal ao cliente</h2><div class="muted">Pizzaria Forno de Barro · novembro</div></div>
+        <div class="check"><span>Disponibilidade</span><span class="num">99,97%</span></div>
+        <div class="check"><span>Atualizações publicadas</span><span class="num">3</span></div>
+        <div class="check"><span>Incidentes graves</span><span class="num">0</span></div>
+        <div class="check"><span>Segurança</span><span><span class="dot d-ok"></span>em dia</span></div>
+        <div class="check"><span>Pedidos de mudança</span><span class="num">2 · 1 feito, 1 em orçamento</span></div>
+        <div class="pad row"><button type="button" class="btn sm">Gerar relatório de dezembro</button><button type="button" class="btn sm">Copiar para WhatsApp</button></div>
+      </div>
+    </div>
+    <div class="legend">O Uzina não refaz o monitoramento: lê de ferramentas próprias para isso (disponibilidade com Uptime Kuma, erros com Sentry ou GlitchTip, servidor com o Coolify ou o Dokploy) e transforma cada sinal em tarefa, investigação e decisão. A correção segue o mesmo caminho de qualquer entrega (Verify Gate, revisão, sua aprovação), como no Seer da Sentry, que para no PR em rascunho.</div>
+  </section>
+</main>
+<div class="pal" id="pal" hidden>
+  <div class="box" role="dialog" aria-label="Paleta de comandos">
+    <div class="q">Buscar projeto, tela ou ação…</div>
+    <div class="grp">Ações</div>
+    <button type="button" data-go="novo">Novo projeto <span class="muted">N</span></button>
+    <button type="button" data-go="decisoes">Abrir a próxima decisão <span class="muted">3 pendentes</span></button>
+    <button type="button">Pausar todos os agentes <span class="muted">até eu liberar</span></button>
+    <div class="grp">Projetos</div>
+    <button type="button" data-go="projeto">Padaria Pão Quente <span class="muted">construção</span></button>
+    <button type="button" data-go="entrevista">Auto Peças BR <span class="muted">entrevista</span></button>
+    <button type="button" data-go="raiox">Mercadinho Bom Preço <span class="muted">raio-x</span></button>
+    <div class="grp">Ir para</div>
+    <button type="button" data-go="operacao">Operação <span class="muted">2 alertas</span></button>
+    <button type="button" data-go="fluxo">Mapa da jornada</button>
+    <div class="pad" style="padding:8px 16px;margin-top:4px;border-top:1px solid var(--border-subtle)"><span class="muted" style="font-size:12px">Esc fecha</span></div>
+  </div>
+</div>
+</div>
+<script>
+const views={portfolio:"Dono / Portfólio",roadmap:"Dono / Roadmap de entregas",cliente:"Dono / Página do cliente",quadro:"Tech Lead / Quadro de tarefas",aovivo:"Tech Lead / Execução ao vivo",decisoes:"Tech Lead / Caixa de decisões",cotas:"Tech Lead / Agentes e cotas",
+  fluxo:"Jornada / Mapa da jornada",novo:"Jornada / Novo projeto",entrevista:"Jornada / Entrevista da ideia",raiox:"Jornada / Raio-X de sistema existente",projeto:"Jornada / Projeto em andamento",publicacao:"Jornada / Publicação",operacao:"Jornada / Operação"};
+const pal=document.getElementById("pal");
+function show(v){if(!views[v])return;pal.hidden=true;document.querySelectorAll(".view").forEach(s=>s.classList.toggle("on",s.id==="v-"+v));document.querySelectorAll(".nav[data-view]").forEach(n=>{if(n.dataset.view===v)n.setAttribute("aria-current","page");else n.removeAttribute("aria-current");});document.getElementById("crumb").textContent=views[v];window.scrollTo(0,0);}
+document.querySelectorAll(".nav[data-view]").forEach(n=>n.addEventListener("click",()=>show(n.dataset.view)));
+document.addEventListener("click",e=>{const g=e.target.closest("[data-go]");if(g)show(g.dataset.go);});
+document.getElementById("palbtn").addEventListener("click",()=>{pal.hidden=false;});
+pal.addEventListener("click",e=>{if(e.target===pal)pal.hidden=true;});
+document.addEventListener("keydown",e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();pal.hidden=!pal.hidden;}if(e.key==="Escape")pal.hidden=true;});
+document.querySelectorAll(".choice").forEach(c=>c.addEventListener("click",()=>{document.querySelectorAll(".choice").forEach(x=>x.setAttribute("aria-pressed",x===c));const go=document.getElementById("novo-go");go.dataset.go=c.dataset.next;go.textContent=c.dataset.label;}));
+document.querySelectorAll(".opt").forEach(o=>o.addEventListener("click",()=>o.setAttribute("aria-pressed",o.getAttribute("aria-pressed")!=="true")));
+document.querySelectorAll(".radio").forEach(r=>r.addEventListener("click",()=>r.parentElement.querySelectorAll(".radio").forEach(x=>x.classList.toggle("sel",x===r))));
+document.querySelectorAll(".ubars").forEach(u=>{const list=k=>(u.dataset[k]||"").split(",").filter(s=>s!=="").map(Number);const w=list("w"),x=list("x");for(let i=0;i<30;i++){const b=document.createElement("i");if(w.includes(i))b.className="w";if(x.includes(i))b.className="x";u.appendChild(b);}});
+document.querySelectorAll(".mode button").forEach(b=>b.addEventListener("click",()=>{const m=b.dataset.mode;document.querySelectorAll(".mode button").forEach(x=>x.setAttribute("aria-pressed",x===b));document.querySelectorAll("nav[data-for]").forEach(n=>n.hidden=n.dataset.for!==m);show(m==="dono"?"portfolio":"quadro");}));
+</script>
+</body>
+</html>
