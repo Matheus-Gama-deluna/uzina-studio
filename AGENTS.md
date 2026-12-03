@@ -2,6 +2,8 @@
 
 Leia este arquivo integralmente antes de criar ou editar qualquer arquivo neste repositório.
 
+> **Ao retomar o trabalho, leia primeiro [`docs/status/ONDE-ESTAMOS.md`](docs/status/ONDE-ESTAMOS.md).** Em 2026-12-03 o projeto mudou de rumo para o **Uzina v2** ([desenho](docs/superpowers/specs/2026-12-03-uzina-v2-design.md)). As diretivas abaixo descrevem o v1 e continuam valendo para mexer nele (S0.0); para o v2, o desenho manda.
+
 ## 1. Identidade e Fontes de Verdade
 - **Produto Oficial:** **Uzina Studio** — Fábrica de Software com IA 100% open-source e self-hosted.
 - **Convenção do Monorepo:** pacotes `@uzina/*`, CLI `uzina`, pasta de artefatos `.uzina/` e variável de diretório local `UZINA_DATA_DIR` (ver `docs/adr/001-identidade-uzina-studio.md` para mapeamento contra os termos `.factory/` / `FACTORY_DATA_DIR` das specs originais).

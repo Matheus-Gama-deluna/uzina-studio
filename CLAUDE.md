@@ -1,5 +1,7 @@
 # CLAUDE.md — Uzina Studio (Claude Code)
 
+> **Ao retomar o trabalho, leia primeiro [`docs/status/ONDE-ESTAMOS.md`](docs/status/ONDE-ESTAMOS.md).** Em 2026-12-03 o projeto mudou de rumo para o **Uzina v2** ([desenho](docs/superpowers/specs/2026-12-03-uzina-v2-design.md)). As regras abaixo descrevem o v1 e continuam valendo para mexer nele (S0.0); para o v2, o desenho manda.
+
 Este arquivo adapta as regras do projeto para o **Claude Code**. As regras de engenharia continuam em `AGENTS.md` (fonte única, compartilhada com o Antigravity); não as duplique aqui.
 
 @AGENTS.md

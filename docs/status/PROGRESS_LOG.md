@@ -4,6 +4,19 @@ Registro cronológico curto de cada fase ou slice concluído, decisões tomadas 
 
 ---
 
+## 2026-12-03 — Novo rumo: desenho do Uzina v2 (caminho B)
+
+* **Decisão do dono:** recomeçar enxuto como **Uzina v2**, ferramenta interna da própria operação, aproveitando as peças independentes do v1 (contratos, schema, cofre, `security-engine`, `codebase-intel`, worktrees, design system, skills). O Slice 51 do v1 não será executado.
+* **Desenho** ([2026-12-03-uzina-v2-design.md](../superpowers/specs/2026-12-03-uzina-v2-design.md)), revisado por um revisor independente e ajustado com as respostas do dono:
+  * agentes pelas assinaturas, via CLIs oficiais: Claude Code, **Antigravity CLI** (o Gemini CLI deixou de atender o Google AI Pro em 18/06/2026) e OpenCode com OpenCode Go;
+  * painel e worker separados sobre Postgres, fila pg-boss, Verify Gate fora do agente, aprovação por entrega;
+  * **Estúdio de Protótipos** antes do código e **Torre de Segurança** com Red Team depois do código ([pesquisa](../superpowers/specs/2026-12-03-uzina-v2-prototipacao-e-seguranca.md));
+  * construção nas duas máquinas do dono (WSL2 + Docker Compose) e **ida para a VPS na Onda V**, antes do primeiro cliente real.
+* **Rotina nova:** [ONDE-ESTAMOS.md](ONDE-ESTAMOS.md) atualizado e enviado ao GitHub ao fim de toda sessão.
+* **Próximo passo:** aprovar o desenho e gerar o plano de implementação da Onda 0; em seguida, S0.0 (timeout do `slice6-cli` no CI, CI verde, tag `v1-final`).
+
+---
+
 ## 2026-12-03 — Reavaliação Técnica & Início do Slice 51-0 (CI Verde, Zero Falso Verde, Inventário das Waves 1–4)
 
 * **Diagnóstico ([dossiê](docs/slices/slice-51-0-estabilizacao-ci-integracao-waves.md)):**
