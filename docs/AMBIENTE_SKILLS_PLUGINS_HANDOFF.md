@@ -109,6 +109,42 @@ Os itens abaixo residem na configuração global do usuário no Antigravity (for
 
 ---
 
+## 4-bis. Camada Claude Code (versionada em `CLAUDE.md` + `.claude/`)
+
+O Claude Code não lê `.agents/` diretamente. A camada abaixo é versionada no Git e passa a valer automaticamente após o `git clone`:
+
+### A. `CLAUDE.md`
+Importa `AGENTS.md` e `.agents/rules/uzina-engineering-rules.md` (fonte única das regras), aponta as regras condicionais (`mastra-core.md`, `ui-craft-standards.md`) e define a política de delegação econômica para subagentes.
+
+### B. Skills (`.claude/skills/`)
+- **Atalhos para as skills do projeto** (`execute-slice`, `cockpit-ui-craft`, `dual-surface-cockpit`, `ui-visual-qa-critic`, `better-auth-multitenant-rbac`, `provider-vault-aes-gcm`, `appsec-engine-sarif-pipeline`): cada `SKILL.md` só manda ler o original em `.agents/skills/<nome>/`. Edite sempre o original.
+- **Skills de terceiros fixadas (cópia revisada, sem executar instaladores):**
+  - `mastra` — de `github.com/mastra-ai/skills` (Apache-2.0, v2.6.0). **Alteração local:** o envio de feedback à Mastra exige aprovação explícita do usuário (o original enviava sozinho).
+  - `vercel-react-best-practices` e `vercel-composition-patterns` — de `github.com/vercel-labs/agent-skills` (MIT).
+  - `web-design-guidelines` — de `github.com/vercel-labs/agent-skills`; regras empacotadas em `references/command.md` (snapshot fixado, sem busca na rede).
+- **Para atualizar:** clone o repositório de origem numa pasta temporária, compare com `diff -r`, revise o conteúdo (são instruções para o agente) e copie as pastas; reaplique a alteração local da skill `mastra`.
+
+### C. Subagentes (`.claude/agents/`) — tiering Anthropic
+| Subagente | Modelo | Papel |
+| :--- | :---: | :--- |
+| `fast-scout` | Haiku | Localização de arquivos/símbolos/faixas de linha (somente leitura) |
+| `test-runner` | Haiku | Typecheck, vitest, `check-no-ee`, `audit-tests`, `pnpm verify` com resumo só das falhas |
+| `doc-researcher` | Haiku | Confirmação de APIs na versão instalada (`node_modules`, Context7, docs oficiais) |
+| `docs-sync` | Haiku | Atualização mecânica de ROADMAP/PROGRESS_LOG/checklist/dossiê com fatos fornecidos |
+| `visual-probe-runner` | Haiku | Roda `scripts/qa-sim/visual-audit-probe.mjs` e devolve só as violações (QA visual padrão) |
+| `plan-gate-reviewer` | Sonnet | Plan Gate do dossiê antes de codar (substitui `egm-implementation-readiness`/`egm-design`) |
+| `spec-test-writer` | Sonnet | Testes RED a partir dos contratos e do DoD (só arquivos de teste) |
+| `test-critic` | Sonnet | Revisão anti-teatro dos testes do diff |
+| `appsec-auditor` | Sonnet | Revisão de segurança diferencial |
+| `design-critic` | Sonnet | Crítica de UI/UX/a11y pelo código (DESIGN.md + web-design-guidelines) |
+| `ui-qa-browser` | Sonnet | QA interativo no navegador, só por exceção |
+| `factory-verifier` | herda | Verificação independente 1x no fechamento |
+
+### D. Plugins do Claude Code (conta claude.ai, não versionados)
+Superpowers, context7, frontend-design, feature-dev, pr-review-toolkit, typescript-lsp, Security Guidance e playwright (Microsoft).
+
+---
+
 ## 5. Checklist de Continuidade em Outro Ambiente
 
 1. **Clonar e instalar dependências:**

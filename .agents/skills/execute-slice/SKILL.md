@@ -1,15 +1,17 @@
 ---
 name: execute-slice
-description: Executa um Vertical Slice da Fase 1 do Uzina Studio seguindo Plan Gate EGM, Contract-First, Spec-to-Test, Verify Gate e atualização dos artefatos de controle de fases.
+description: Executa um Vertical Slice do Uzina Studio (qualquer fase, Slice 51 em diante inclusive) seguindo Plan Gate EGM, Contract-First, Spec-to-Test, Verify Gate e atualização dos artefatos de controle de fases.
 ---
 
-# Skill: Execute Vertical Slice (Uzina Studio · Fase 1)
+# Skill: Execute Vertical Slice (Uzina Studio)
 
-Siga estas 8 etapas em ordem estrita para cada Slice (`Slice 0` → `Slice 6`):
+Siga estas 8 etapas em ordem estrita para cada Slice (o próximo pendente em `docs/status/ROADMAP_STATUS.md`).
+
+> **No Claude Code:** os papéis abaixo são os subagentes de `.claude/agents/` (ciclo completo em `CLAUDE.md`). Etapa 3 → `plan-gate-reviewer` (substitui `egm-implementation-readiness`/`egm-design`). Etapa 5 → `spec-test-writer` escreve os testes RED e `test-runner` confirma a falha. Etapa 6 → `fast-scout`/`doc-researcher`/`test-runner` (Haiku) de apoio. Etapa 7 → `test-critic` ∥ `appsec-auditor` ∥ `design-critic`, depois `test-runner` (`pnpm verify`) ∥ `visual-probe-runner`; `ui-qa-browser` só se o probe falhar ou houver tela nova; `factory-verifier` 1x. Etapa 8 → `docs-sync`.
 
 1. **Leitura de Contexto:**
    - Leia `docs/status/ROADMAP_STATUS.md` e `.uzina/slices-checklist.md` para identificar o próximo Slice pendente.
-   - Leia as seções correspondentes em `docs/especificacao-tecnica-fase-1-v1.1.md` e os ADRs relevantes em `docs/adr/`.
+   - Leia as seções correspondentes da especificação/plano mestre vigente (`docs/especificacao-*.md`, `docs/planos/plano-mestre-*.md`) e os ADRs relevantes em `docs/adr/`.
 2. **Dossiê do Slice (`docs/slices/slice-0X-<slug>.md`):**
    - Se o dossiê ainda não existir, crie-o a partir de `docs/slices/00-template-slice.md` listando arquivos alvo, fronteiras de pacote, contratos Zod, plano de testes e DoD.
 3. **Plan Gate (EGM Seletivo):**

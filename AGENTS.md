@@ -69,6 +69,9 @@ Leia este arquivo integralmente antes de criar ou editar qualquer arquivo neste 
 4. **`appsec-auditor` (`Model: "flash"` ou `"pro"`):** Revisão diferencial (`git diff`), SAST, validações Zod e auditoria do cofre AES-256-GCM.
 5. **`factory-verifier` (`Model: "inherit"`):** Verificação independente (*Builder vs. Verifier*) executando `tsc --noEmit`, testes e confrontando o `git diff` contra os requisitos em contexto limpo.
 
+#### Equivalência no Claude Code (`.claude/agents/`, ver `CLAUDE.md`)
+Os mesmos papéis existem como subagentes do Claude Code, com tiering Anthropic: `fast-scout`, `test-runner`, `doc-researcher`, `docs-sync` e `visual-probe-runner` em **Haiku** (tarefas mecânicas, repetitivas e de leitura); `plan-gate-reviewer` (Plan Gate, equivalente aos portões `egm-*`), `spec-test-writer` (testes RED, só arquivos de teste), `test-critic`, `appsec-auditor`, `design-critic` e `ui-qa-browser` (só por exceção) em **Sonnet**; `factory-verifier` herda o modelo principal. Regra de economia: o agente principal decide e escreve código de produção; leitura ampla, execução de testes com saída longa, consulta de docs e atualização mecânica de status são delegadas.
+
 ### B. Portões Elephant-Goldfish Model (`egm`) — Modo Seletivo
 - **Antes de codificar todo Slice (Plan Gate):** rodar `egm-implementation-readiness` sobre `docs/slices/slice-0X-*.md`.
 - **Nos Slices de Arquitetura Crítica (Slices 0, 2, 3 e 4):** incluir `egm-design` (e opcionalmente `egm-zoom-out`) no Plan Gate e `egm-codebase-details` / `egm-drift-report` no encerramento.
