@@ -95,7 +95,8 @@ Busca por chamadores fora do arquivo de definição e de `index.ts` (HEAD `a767b
 - [x] A2.2. `validateMutationTargetFiles` (core) com a mesma correção; teste `packages/core/tests/slice51-0-mutation-target-alias.test.ts`.
 - [ ] A6. Ajustar `slice24` (comparar com o caminho canônico) e investigar o `AgentsMDInjector` com raiz atrás de alias (ver 2.2.1).
 - [ ] A3. Push em branch e confirmar o primeiro run verde no GitHub Actions (único ambiente Linux disponível). Corrigir o que mais aparecer depois do install, incluindo os itens antigos da tabela 2.1.
-- [ ] A4. `release.yml`: diagnosticar as falhas (nunca passou na listagem visível).
+- [x] A4. `release.yml`: o arquivo era rejeitado pelo GitHub porque `if: ${{ secrets.NPM_TOKEN != '' }}` no nível do job usa um contexto que não existe ali. Cada push gerava um run "failure" sem nenhum job, e a release por tag `v*` nunca rodou de fato. O segredo foi movido para `env` do job e a checagem foi para os passos (aviso quando ausente).
+- [x] A4.1. `ci.yml` passa a rodar também em `fix/**` e `chore/**` (antes só `main` e `feat/**`, então branches de correção não eram validadas).
 - [ ] A5. Proteção de branch em `main` exigindo o check `Verify Gate` antes do merge (configuração no GitHub, feita pelo dono do repositório).
 
 ### Bloco B — Zero falso verde

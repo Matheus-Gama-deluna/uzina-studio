@@ -293,7 +293,7 @@
   - [x] A2. Test Lock independente de SO + micro-loop e Stryker/PBT com raiz canônica (testes `slice51-0-*`)
   - [ ] A6. `slice24` e `AgentsMDInjector` com raiz atrás de alias 8.3
   - [ ] A3. Run verde do `Uzina Studio CI` em `main` (link no dossiê)
-  - [ ] A4. Diagnóstico do `release.yml`
+  - [x] A4. `release.yml` corrigido (`secrets` em `if:` de job invalidava o arquivo) e CI ligado em `fix/**` e `chore/**`
   - [ ] A5. Proteção de branch exigindo o check
   - [ ] B. Zero falso verde (`harness audit`, `acp`, `/api/a2a`, `/api/webhooks/factory`)
   - [ ] C. Inventário das Waves 1–4 com decisão por recurso (Integrar / Experimental / Remover)

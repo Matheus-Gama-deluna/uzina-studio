@@ -52,17 +52,28 @@ jobs:
     name: Publish CLI (@uzina/cli)
     runs-on: ubuntu-latest
     needs: docker
-    if: ${{ secrets.NPM_TOKEN != '' }}
+    # `secrets` não pode ser lido em `if:` de job (o arquivo inteiro era
+    # rejeitado e cada push gerava um run "failure" sem jobs). O segredo vai
+    # para `env` do job e a checagem fica nos passos.
+    env:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
     steps:
+      - name: NPM_TOKEN ausente — publicação ignorada
+        if: ${{ env.NPM_TOKEN == '' }}
+        run: echo "::notice::NPM_TOKEN não configurado; publicação do @uzina/cli ignorada."
+
       - name: Checkout
+        if: ${{ env.NPM_TOKEN != '' }}
         uses: actions/checkout@v4
 
       - name: Setup pnpm
+        if: ${{ env.NPM_TOKEN != '' }}
         uses: pnpm/action-setup@v4
         with:
           version: 12.21.0
 
       - name: Setup Node.js 22
+        if: ${{ env.NPM_TOKEN != '' }}
         uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -70,9 +81,11 @@ jobs:
           cache: pnpm
 
       - name: Install and verify
+        if: ${{ env.NPM_TOKEN != '' }}
         run: pnpm install --frozen-lockfile && pnpm verify
 
       - name: Publish @uzina/cli
+        if: ${{ env.NPM_TOKEN != '' }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: pnpm --filter @uzina/cli publish --no-git-checks --access public
