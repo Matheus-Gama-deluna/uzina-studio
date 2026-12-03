@@ -282,3 +282,20 @@
 - [x] **Slices 49 + 50 (Wave 4) — Ecossistema Aberto (ACP/Channels), Voz STS Realtime, Multi-Repo, Speculative Branching & A2A v1.0**
   - [x] **Slice 49:** `acp-channels.ts`, `acp-bridge.ts` (`@mastra/acp@0.4.5` allowlist + fail-closed), `channels-bridge.ts` (HMAC Slack/Telegram/Discord/Teams + replay guard + allowlist), rota `/api/agent-controllers/[id]/channels/[platform]/webhook` e CLI `uzina acp`
   - [x] **Slice 50:** `advanced-factory.ts`, `realtime-voice.ts` (`@mastra/voice-google-gemini-live` + `@mastra/voice-openai-realtime` + fallback Slice 37 + `POST /api/voice/realtime/session`), `multirepo-orchestrator.ts`, `speculative-branching.ts`, `a2a-bridge.ts` (JWS Agent Card + anti-SSRF + `execution_events`, `GET /api/.well-known/[agentId]/agent-card.json` e `POST /api/a2a/[agentId]`) (`wave4-slices-49-50` 11/11, `wave4-acp-channels-a2a-voice` 3/3)
+
+---
+
+## Slice 51-0 — Estabilização do CI, Zero Falso Verde & Integração das Waves 1–4 (pré-requisito do Slice 51)
+> Dossiê: `docs/slices/slice-51-0-estabilizacao-ci-integracao-waves.md`
+
+- [ ] **Slice 51-0 — Em andamento**
+  - [x] A1. Install limpo do pnpm 12 (`allowBuilds` com `@google/genai` e `protobufjs` negados)
+  - [x] A2. Test Lock independente de SO + micro-loop e Stryker/PBT com raiz canônica (testes `slice51-0-*`)
+  - [ ] A6. `slice24` e `AgentsMDInjector` com raiz atrás de alias 8.3
+  - [ ] A3. Run verde do `Uzina Studio CI` em `main` (link no dossiê)
+  - [ ] A4. Diagnóstico do `release.yml`
+  - [ ] A5. Proteção de branch exigindo o check
+  - [ ] B. Zero falso verde (`harness audit`, `acp`, `/api/a2a`, `/api/webhooks/factory`)
+  - [ ] C. Inventário das Waves 1–4 com decisão por recurso (Integrar / Experimental / Remover)
+  - [ ] D. Canais por plataforma, A2A com assinatura assimétrica, anti-replay persistido
+  - [ ] E. Documentação (links `file:///`, contagens, `AGENTS.md`, status experimental)

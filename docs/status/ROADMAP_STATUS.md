@@ -2,6 +2,8 @@
 
 > **Estado Atual:** ★ **Slices 39–50 (Estabilização Pós-Auditoria, Superfície `/exec`, Gemini TTS, Trivy Offline, `docker-socket-proxy` e Plano Mestre v3 — Waves 1 a 4) 100% concluídos, validados e integrados na branch `main`** — Validação completa pré-merge verde (`pnpm verify`: **34/34 tasks OK**, **1.050 testes passed | 1 skipped** `postgres-live`; `check-no-ee`: `0`; `audit-tests`: **116 arquivos, 435 testes, 2 suprimidos, 0 violações**; `pnpm test:e2e`: **9/9 passed**). → **Próximo passo:** Iniciar **Slice 51 (Cockpit v3 — UI Operacional de HITL `tool_call_approval`, `timeTravel`, Integrações MCP/Canais/Webhooks/A2A, Voz Realtime & E2E das Waves 1–4)** ou deploy em VPS HTTPS seguindo `docs/deploy-vps-mobile.md`.
 
+> ⚠️ **Reavaliação de 2026-12-03 — Slice 51-0 em andamento (antes do Slice 51):** o CI do GitHub Actions está **vermelho em `main` desde 2026-11-25**. Os "verify verdes" registrados abaixo a partir do Slice 26 foram execuções locais em Windows. Também há recursos das Waves 1–4 sem chamador em produção, além de comandos e rotas com sucesso fictício (`uzina harness audit`, `uzina acp`, `/api/a2a`). Diagnóstico, correções já feitas (install do pnpm 12, Test Lock independente de SO, micro-loop com raiz atrás de alias) e plano em blocos: [slice-51-0](../slices/slice-51-0-estabilizacao-ci-integracao-waves.md). **O Slice 51 só começa depois do DoD do 51-0 (CI verde + inventário decidido).**
+
 ---
 
 ## 1. Mapa Visual de Execução (Plan Gate → TDD → Verify Gate)
@@ -52,6 +54,8 @@ flowchart LR
     W1 --> W2["Wave 2 (Slice 45): HITL, MCP, AI SDK, Stitch & Browser QA (CONCLUÍDO)"]
     W2 --> W3["Wave 3 (Slices 46–48): Observability, Credential Proxy & Supervisor (CONCLUÍDO)"]
     W3 --> W4["Wave 4 (Slices 49–50): ACP, Channels, Voz STS, Multi-Repo & A2A ★ (CONCLUÍDO)"]
+    W4 --> S510["Slice 51-0: CI Verde, Zero Falso Verde & Inventário das Waves 1–4 (EM ANDAMENTO)"]
+    S510 --> S51["Slice 51: Cockpit v3 (BLOQUEADO até o 51-0)"]
 ```
 
 ### Portão Padrão de Cada Slice (Skill `execute-slice`)

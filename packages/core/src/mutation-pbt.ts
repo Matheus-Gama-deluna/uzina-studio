@@ -253,6 +253,11 @@ function validateMutationTargetFiles(
   targetFiles: readonly string[]
 ): string[] {
   const safeRelPaths: string[] = [];
+  // Os alvos voltam canônicos (symlinks e aliases 8.3 resolvidos); o relativo
+  // precisa partir da raiz canônica, senão todo alvo parece escapar.
+  const canonicalRoot = assertPathInsideWorkspace(workspaceRoot, workspaceRoot, {
+    allowRoot: true,
+  });
   for (const raw of targetFiles) {
     const trimmed = raw.trim();
     if (
@@ -264,7 +269,7 @@ function validateMutationTargetFiles(
       throw new Error(`Caminho alvo inválido para mutation testing: '${raw}'.`);
     }
     const abs = assertPathInsideWorkspace(workspaceRoot, trimmed);
-    const rel = path.relative(workspaceRoot, abs).replace(/\\/g, "/");
+    const rel = path.relative(canonicalRoot, abs).replace(/\\/g, "/");
     if (!rel || rel.startsWith("..")) {
       throw new Error(`Caminho alvo escapou do workspace: '${raw}'.`);
     }

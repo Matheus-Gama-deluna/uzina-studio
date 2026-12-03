@@ -4,3 +4,8 @@ packages:
 
 allowBuilds:
   esbuild: true
+  # Negados explicitamente (Slice 51-0): sem eles o pnpm 12 aborta o install
+  # limpo do CI com ERR_PNPM_IGNORED_BUILDS. Nenhum dos dois precisa do script:
+  # @google/genai tem preinstall no-op e protobufjs só checa versão no postinstall.
+  "@google/genai": false
+  protobufjs: false

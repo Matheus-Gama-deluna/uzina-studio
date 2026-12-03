@@ -4,6 +4,22 @@ Registro cronológico curto de cada fase ou slice concluído, decisões tomadas 
 
 ---
 
+## 2026-12-03 — Reavaliação Técnica & Início do Slice 51-0 (CI Verde, Zero Falso Verde, Inventário das Waves 1–4)
+
+* **Diagnóstico ([dossiê](docs/slices/slice-51-0-estabilizacao-ci-integracao-waves.md)):**
+  * CI `Uzina Studio CI` vermelho em todas as execuções desde 2026-11-25 (último verde: `ca5df84`, Slice 25). Duas causas encadeadas: `ERR_PNPM_IGNORED_BUILDS` no install limpo (desde a Wave 4) e, por trás dela, o bypass do Test Lock no Linux (`slice30-builder-harness.test.ts:334-335`).
+  * Recursos das Waves 1–4 sem chamador em produção (Supervisor, Speculative Branching, Multi-Repo, A2A/ACP peers, Prompt Blocks, Schedules, datasets de trace, `recoverActiveRunsOnBoot`, entre outros).
+  * Falsos verdes: `uzina harness audit` e `uzina acp` com respostas fixas; `/api/a2a` sem execução de agente. Canais incompatíveis com Discord (Ed25519) e Teams (JWT). Agent Card A2A assinado com HS256.
+* **Corrigido neste checkpoint (Bloco A):**
+  * `pnpm-workspace.yaml`: builds de `@google/genai` e `protobufjs` negados explicitamente. Install limpo `--frozen-lockfile` passou (exit 0).
+  * `workspace-adapter.ts`: Test Lock com chave independente de SO (`\` e `/` e caixa unificados) e `assertAllowedUnitTestPath` relativo à raiz canônica.
+  * Teste dedicado `packages/mastra-runtime/tests/slice51-0-test-lock-cross-platform.test.ts` (RED confirmado; GREEN 43/43 com o slice30).
+  * `packages/core/src/mutation-pbt.ts`: mesmo defeito de raiz não canônica no Stryker/PBT, com teste `packages/core/tests/slice51-0-mutation-target-alias.test.ts`.
+  * Verify local (Windows): `audit-tests` 118 arquivos / 442 testes / 0 violações; typecheck, lint e test **34/34 tasks OK** com `TEMP` no formato longo. Com `TEMP` 8.3 restam 2 falhas pré-existentes de alias (`slice24:272`, `slice19:645`), registradas como A6.
+* **Próximo passo:** push em branch para confirmar o CI verde no Linux (A3), depois Plan Gate dos Blocos B–E com decisão do usuário sobre o inventário.
+
+---
+
 ## 2026-12-01 — Consolidação & Integração na `main`: Slices 39–50
 
 * **Entregue & Integrado na `main`:**

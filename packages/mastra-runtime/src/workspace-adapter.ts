@@ -72,11 +72,25 @@ import {
 } from "./processors.js";
 import { createUzinaToolResultOffloadProcessor } from "./tool-offload-processor.js";
 
-function normalizeTrackerKey(targetPath: string, root: string): string {
-  const abs = path.isAbsolute(targetPath)
-    ? path.resolve(targetPath)
-    : path.resolve(root, targetPath);
-  return process.platform === "win32" ? abs.toLowerCase() : abs;
+type PathModule = Pick<typeof path, "isAbsolute" | "resolve" | "sep">;
+
+/**
+ * Chave canônica de um caminho do workspace para comparação (Test Lock e
+ * Read-Before-Write). Trata "\" e "/" como o mesmo separador e ignora caixa
+ * em qualquer SO: um agente pode mandar caminhos no estilo Windows mesmo
+ * rodando em Linux, e o lock deve errar para o lado de bloquear.
+ */
+function normalizeTrackerKey(
+  targetPath: string,
+  root: string,
+  pathImpl: PathModule = path
+): string {
+  const unifiedTarget = targetPath.replace(/\\/g, "/");
+  const unifiedRoot = root.replace(/\\/g, "/");
+  const abs = pathImpl.isAbsolute(unifiedTarget)
+    ? pathImpl.resolve(unifiedTarget)
+    : pathImpl.resolve(unifiedRoot, unifiedTarget);
+  return abs.replace(/\\/g, "/").toLowerCase();
 }
 
 function resolveCandidateInsideRoot(
@@ -283,10 +297,12 @@ function collectHookCandidatePaths(input: unknown): string[] {
   return candidates;
 }
 
-function buildLockedPathsMatcher(
+export function buildLockedPathsMatcher(
   workspaceRoot: string,
-  lockedReadOnlyPaths?: readonly string[]
+  lockedReadOnlyPaths?: readonly string[],
+  options: { pathImpl?: PathModule } = {}
 ): { isLocked: (candidate: string) => boolean; hasEntries: boolean } {
+  const pathImpl = options.pathImpl ?? path;
   const lockedFileKeys = new Set<string>();
   const lockedDirPrefixes: string[] = [];
 
@@ -294,10 +310,9 @@ function buildLockedPathsMatcher(
     const trimmed = rawEntry.trim();
     if (!trimmed) continue;
     const isDirEntry = trimmed.endsWith("/") || trimmed.endsWith("\\");
-    const key = normalizeTrackerKey(trimmed, workspaceRoot);
+    const key = normalizeTrackerKey(trimmed, workspaceRoot, pathImpl);
     if (isDirEntry) {
-      const normalizedPrefix = key.endsWith(path.sep) ? key : `${key}${path.sep}`;
-      lockedDirPrefixes.push(normalizedPrefix);
+      lockedDirPrefixes.push(key.endsWith("/") ? key : `${key}/`);
     } else {
       lockedFileKeys.add(key);
     }
@@ -306,7 +321,7 @@ function buildLockedPathsMatcher(
   return {
     hasEntries: lockedFileKeys.size > 0 || lockedDirPrefixes.length > 0,
     isLocked(candidate: string): boolean {
-      const key = normalizeTrackerKey(candidate, workspaceRoot);
+      const key = normalizeTrackerKey(candidate, workspaceRoot, pathImpl);
       if (lockedFileKeys.has(key)) {
         return true;
       }
@@ -357,7 +372,12 @@ export function assertAllowedUnitTestPath(
     );
   }
   const safeAbs = resolveCandidateInsideRoot(workspaceRoot, trimmed, false);
-  const rel = path.relative(workspaceRoot, safeAbs).replace(/\\/g, "/");
+  // `safeAbs` já é canônico (symlinks e aliases 8.3 resolvidos); o relativo
+  // precisa partir da raiz canônica, senão começa com ".." e tudo é rejeitado.
+  const canonicalRoot = assertPathInsideWorkspace(workspaceRoot, workspaceRoot, {
+    allowRoot: true,
+  });
+  const rel = path.relative(canonicalRoot, safeAbs).replace(/\\/g, "/");
   if (!rel || rel.startsWith("..") || !ALLOWED_UNIT_TEST_EXT_RE.test(rel)) {
     throw new Error(
       `Arquivo fora do escopo de teste unitário permitido (*.test.* / *.spec.*): '${rawTestPath}'.`
